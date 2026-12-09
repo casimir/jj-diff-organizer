@@ -1,6 +1,6 @@
-//! Detection of generated files, which the diff collapses by default.
+//! Detection of generated and vendored files, which the diff collapses by default.
 //!
-//! A file is generated when `linguist-generated` (GitHub) or `gitlab-generated` (GitLab) is set for it in its commit.
+//! The detection is based on GitHub linguist-* and GitLab gitlab-* rules.
 
 use std::collections::HashSet;
 use std::io::Write;
@@ -12,7 +12,11 @@ use std::thread;
 use crate::repo::Repo;
 use crate::shell_path::git_command;
 
-const ATTRIBUTES: [&str; 2] = ["linguist-generated", "gitlab-generated"];
+const ATTRIBUTES: [&str; 3] = [
+    "gitlab-generated",
+    "linguist-generated",
+    "linguist-vendored",
+];
 
 /// Returns the paths of `paths` marked generated in the commit `commit_id`.
 ///
@@ -98,13 +102,14 @@ mod tests {
     #[test]
     fn only_a_set_or_true_attribute_makes_a_path_generated() {
         let out = [
+            record("web.rs", "gitlab-generated", "set"),
             record("gen/out.rs", "linguist-generated", "set"),
             record("api.rs", "linguist-generated", "true"),
             record("keep.rs", "linguist-generated", "false"),
             record("Cargo.lock", "linguist-generated", "unset"),
             record("src/main.rs", "linguist-generated", "unspecified"),
             record("web.rs", "linguist-generated", "unspecified"),
-            record("web.rs", "gitlab-generated", "set"),
+            record("vendor/lib.js", "linguist-vendored", "set"),
         ]
         .concat();
 
@@ -112,7 +117,9 @@ mod tests {
 
         assert_eq!(
             generated,
-            ["gen/out.rs", "api.rs", "web.rs"].map(String::from).into()
+            ["web.rs", "gen/out.rs", "api.rs", "vendor/lib.js"]
+                .map(String::from)
+                .into()
         );
     }
 
