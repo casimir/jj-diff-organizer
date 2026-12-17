@@ -69,8 +69,9 @@ pub fn graph(
     window: WebviewWindow,
     sessions: State<'_, Sessions>,
     revset: String,
+    snapshot: bool,
 ) -> Result<Vec<Change>, String> {
-    session_for(&sessions, &window)?.jj.graph(&revset)
+    session_for(&sessions, &window)?.jj.graph(&revset, snapshot)
 }
 
 #[tauri::command(async)]

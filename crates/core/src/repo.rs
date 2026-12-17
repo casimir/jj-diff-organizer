@@ -31,7 +31,7 @@ impl Repo {
         }
         let root = PathBuf::from(String::from_utf8_lossy(&out.stdout).trim());
         let repo_dir = resolve_repo_dir(&root)?;
-        let git_dir = git_dir(&repo_dir);
+        let git_dir = store_git_dir(&repo_dir).filter(|_| git_reads_attributes_from_commits());
         Ok(Self {
             root,
             repo_dir,
@@ -83,12 +83,11 @@ fn major_minor(version: &str) -> Option<(u32, u32)> {
     Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
 }
 
-/// The store's git directory, when the backend is git and the installed git can read attributes from a commit.
-fn git_dir(repo_dir: &Path) -> Option<PathBuf> {
+/// The git directory backing the store, when the backend is git.
+pub(crate) fn store_git_dir(repo_dir: &Path) -> Option<PathBuf> {
     let store = repo_dir.join("store");
     let target = fs::read_to_string(store.join("git_target")).ok()?;
-    let dir = store.join(target.trim()).canonicalize().ok()?;
-    git_reads_attributes_from_commits().then_some(dir)
+    store.join(target.trim()).canonicalize().ok()
 }
 
 fn git_reads_attributes_from_commits() -> bool {

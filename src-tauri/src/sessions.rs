@@ -19,7 +19,6 @@ pub struct Session {
 
     _review_watch: ReviewWatch,
     op_watch: OpWatch,
-    snapshotting: Mutex<()>,
     workspace_watch: Mutex<Option<WorkspaceWatch>>,
 }
 
@@ -111,7 +110,6 @@ pub fn open(handle: &AppHandle, label: &str, repo: Repo) -> Result<(Session, Rep
         review: Mutex::new(store),
         _review_watch: review_watch,
         op_watch,
-        snapshotting: Mutex::default(),
         workspace_watch: Mutex::default(),
     };
 
@@ -126,24 +124,6 @@ fn emit(handle: &AppHandle, label: &str, event: &str, payload: Vec<String>) {
 
 pub fn notify_changed(handle: &AppHandle, label: &str, heads: Vec<String>) {
     emit(handle, label, "repo-changed", heads);
-}
-
-fn snapshot(handle: AppHandle, label: String) {
-    tauri::async_runtime::spawn_blocking(move || {
-        let sessions = handle.state::<Sessions>();
-        let Some(session) = sessions.get(&label) else {
-            return;
-        };
-        let _one_at_a_time = session.snapshotting.lock().unwrap();
-        let run = session.jj.run(
-            sessions.next_run_id(),
-            &["util".into(), "snapshot".into()],
-            &[],
-        );
-        if session.record_if_failed(&run) {
-            notify_changed(&handle, &label, Vec::new());
-        }
-    });
 }
 
 fn record_failure(handle: &AppHandle, label: &str, command: &str, message: String) {
@@ -172,11 +152,10 @@ pub fn on_focus_changed(handle: &AppHandle, label: &str, focused: bool) {
     }
 
     session.op_watch.check();
-    snapshot(handle.clone(), label.to_owned());
 
     let (on_edit, edit_label) = (handle.clone(), label.to_owned());
-    match WorkspaceWatch::start(session.jj.repo().root.clone(), move || {
-        snapshot(on_edit.clone(), edit_label.clone())
+    match WorkspaceWatch::start(session.jj.repo(), move || {
+        emit(&on_edit, &edit_label, "working-copy-changed", Vec::new());
     }) {
         Ok(watch) => *session.workspace_watch.lock().unwrap() = Some(watch),
         Err(e) => record_failure(handle, label, "watch working copy", e),

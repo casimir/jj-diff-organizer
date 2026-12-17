@@ -1,5 +1,5 @@
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -10,7 +10,7 @@ use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use notify::RecursiveMode;
 use notify_debouncer_mini::{DebouncedEvent, Debouncer, new_debouncer};
 
-use crate::repo::Repo;
+use crate::repo::{Repo, store_git_dir};
 use crate::review::change_id_of;
 
 const OP_HEADS_DEBOUNCE: Duration = Duration::from_millis(50);
@@ -108,14 +108,20 @@ pub struct WorkspaceWatch {
 }
 
 impl WorkspaceWatch {
-    pub fn start(root: PathBuf, on_change: impl Fn() + Send + 'static) -> Result<Self, String> {
-        let watched = root.clone();
+    /// Starts reporting edits to the files of `repo` that jj would snapshot.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the working copy cannot be watched.
+    pub fn start(repo: &Repo, on_change: impl Fn() + Send + 'static) -> Result<Self, String> {
+        let root = repo.root.clone();
+        let base = base_ignores(&root, store_git_dir(&repo.repo_dir).as_deref());
         let debouncer = watch(
             WORKSPACE_DEBOUNCE,
-            &root,
+            &repo.root,
             RecursiveMode::Recursive,
             move |events| {
-                if events.iter().any(|e| !is_ignored(&watched, &e.path)) {
+                if events.iter().any(|e| !is_ignored(&root, &base, &e.path)) {
                     on_change();
                 }
             },
@@ -177,18 +183,39 @@ fn watch(
     Ok(debouncer)
 }
 
-fn is_ignored(root: &Path, path: &Path) -> bool {
+/// The ignore rules jj applies below the working copy's `.gitignore` files, weakest first.
+fn base_ignores(root: &Path, git_dir: Option<&Path>) -> Vec<Gitignore> {
+    // Looks up `core.excludesFile` and its default the way git does.
+    let (global, error) = GitignoreBuilder::new(root).build_global();
+    if let Some(e) = error {
+        eprintln!("global gitignore: {e}");
+    }
+    let mut ignores = vec![global];
+
+    if let Some(exclude) = git_dir.map(|dir| dir.join("info").join("exclude"))
+        && exclude.is_file()
+    {
+        let mut builder = GitignoreBuilder::new(root);
+        if let Some(e) = builder.add(&exclude) {
+            eprintln!("{}: {e}", exclude.display());
+        }
+        match builder.build() {
+            Ok(matcher) => ignores.push(matcher),
+            Err(e) => eprintln!("{}: {e}", exclude.display()),
+        }
+    }
+    ignores
+}
+
+fn is_ignored(root: &Path, base: &[Gitignore], path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(root) else {
         return false;
     };
-    let mut vcs_dirs = GitignoreBuilder::new(root);
-    for pattern in ["/.jj", "/.git"] {
-        vcs_dirs.add_line(None, pattern).expect("valid pattern");
+    if rel.starts_with(".jj") || rel.starts_with(".git") {
+        return true;
     }
-    let mut matchers = vec![
-        vcs_dirs.build().expect("valid patterns"),
-        Gitignore::new(root.join(".gitignore")).0,
-    ];
+    let mut matchers = base.to_vec();
+    matchers.push(Gitignore::new(root.join(".gitignore")).0);
     let mut current = root.to_path_buf();
     let mut components = rel.components().peekable();
     while let Some(component) = components.next() {
@@ -226,15 +253,32 @@ mod tests {
         fs::write(root.join(".gitignore"), "target\n*.log\n").unwrap();
         fs::write(root.join("sub/.gitignore"), "!keep.log\n").unwrap();
 
-        assert!(is_ignored(root, &root.join("target/debug/out.o")));
-        assert!(is_ignored(root, &root.join("a.log")));
-        assert!(is_ignored(root, &root.join(".git/index")));
-        assert!(is_ignored(root, &root.join(".jj/repo/op_heads")));
-        assert!(!is_ignored(root, &root.join("src.rs")));
-        assert!(!is_ignored(root, &root.join("sub/keep.log")));
-        assert!(is_ignored(root, &root.join("sub/other.log")));
+        assert!(is_ignored(root, &[], &root.join("target/debug/out.o")));
+        assert!(is_ignored(root, &[], &root.join("a.log")));
+        assert!(is_ignored(root, &[], &root.join(".git/index")));
+        assert!(is_ignored(root, &[], &root.join(".jj/repo/op_heads")));
+        assert!(!is_ignored(root, &[], &root.join("src.rs")));
+        assert!(!is_ignored(root, &[], &root.join("sub/keep.log")));
+        assert!(is_ignored(root, &[], &root.join("sub/other.log")));
 
         fs::write(root.join("target/.gitignore"), "!debug\n").unwrap();
-        assert!(is_ignored(root, &root.join("target/debug/out.o")));
+        assert!(is_ignored(root, &[], &root.join("target/debug/out.o")));
+    }
+
+    #[test]
+    fn info_exclude_ranks_below_gitignore_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("work");
+        let git_dir = tmp.path().join("git");
+        fs::create_dir_all(git_dir.join("info")).unwrap();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(git_dir.join("info/exclude"), "*.tmp\n/scratch\n").unwrap();
+        fs::write(root.join(".gitignore"), "!keep.tmp\n").unwrap();
+
+        let base = base_ignores(&root, Some(&git_dir));
+
+        assert!(is_ignored(&root, &base, &root.join("sub/a.tmp")));
+        assert!(is_ignored(&root, &base, &root.join("scratch/a")));
+        assert!(!is_ignored(&root, &base, &root.join("keep.tmp")));
     }
 }

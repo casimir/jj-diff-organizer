@@ -5,18 +5,44 @@ import { useHistoryStore } from "@/store/history";
 import { useSelectionStore } from "@/store/selection";
 import type { RepoInfo } from "@/types";
 
-const refreshAll = async () => {
-  const history = useHistoryStore.getState().refresh();
-  await useGraphStore.getState().refresh();
-  await Promise.all([useDiffStore.getState().refresh(), history]);
-};
+type Refresh = "read" | "snapshot";
+
+let running = false;
+let pending: Refresh | null = null;
+
+/**
+ * Refreshes the view, recording the working copy first for a `snapshot` request.
+ *
+ * @remarks
+ * One refresh runs at a time. Requests made meanwhile collapse into a single follow-up, which
+ * snapshots if any of them asked for it.
+ */
+export async function requestRefresh(kind: Refresh): Promise<void> {
+  if (pending !== "snapshot") pending = kind;
+  if (running) return;
+
+  running = true;
+  try {
+    while (pending) {
+      const snapshot = pending === "snapshot";
+      pending = null;
+      await useGraphStore.getState().refresh(snapshot);
+      await Promise.all([useDiffStore.getState().refresh(), useHistoryStore.getState().refresh()]);
+    }
+  } finally {
+    running = false;
+  }
+}
 
 /** Listeners live as long as the window: a window shows one repository. */
 export async function startSync(info: RepoInfo): Promise<void> {
-  await Promise.all([useGraphStore.getState().init(info), useHistoryStore.getState().refresh()]);
+  useGraphStore.getState().init(info);
+  await requestRefresh("snapshot");
   useSelectionStore.getState().selectWorkingCopy();
   await Promise.all([
-    api.onRepoChanged(refreshAll),
+    api.onRepoChanged(() => void requestRefresh("read")),
+    api.onWorkingCopyChanged(() => void requestRefresh("snapshot")),
+    api.onWindowFocused(() => void requestRefresh("snapshot")),
     api.onReviewChanged((ids) => void useDiffStore.getState().reloadMarks(ids)),
   ]);
 }

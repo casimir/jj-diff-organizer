@@ -417,7 +417,7 @@ fn a_tag_is_unsynced_once_it_moves_away_from_its_pushed_target() {
     jj_ok(p, &["tag", "set", "v1", "-r", "@"]);
     jj_ok(p, &["git", "push", "--remote", "origin", "--tag", "v1"]);
     let jj = Jj::new(Repo::discover(p).unwrap());
-    let tagged = || jj.graph("tags()").unwrap().remove(0);
+    let tagged = || jj.graph("tags()", false).unwrap().remove(0);
 
     let pushed = tagged();
     assert_eq!(pushed.tags, ["v1"]);
@@ -479,7 +479,7 @@ fn divergent_commits_get_the_cli_ids_that_resolve_to_each_of_them() {
     jj_ok(p, &["log", "--no-graph", "-T", ""]);
 
     let divergent: Vec<_> = jj
-        .graph("all()")
+        .graph("all()", false)
         .unwrap()
         .into_iter()
         .filter(|c| c.divergent)
@@ -494,6 +494,32 @@ fn divergent_commits_get_the_cli_ids_that_resolve_to_each_of_them() {
             change.commit_id
         );
     }
+}
+
+#[test]
+fn only_a_snapshotting_graph_read_records_the_working_copy() {
+    let dir = init_repo();
+    let p = dir.path();
+    let jj = Jj::new(Repo::discover(p).unwrap());
+    std::fs::write(p.join("a.txt"), "a\n").unwrap();
+    let working_copy = |snapshot| jj.graph("@", snapshot).unwrap().remove(0);
+
+    assert!(working_copy(false).empty);
+    assert!(!working_copy(true).empty);
+}
+
+#[test]
+fn a_snapshotting_graph_read_does_not_merge_divergent_operations() {
+    let dir = init_repo();
+    let p = dir.path();
+    let jj = Jj::new(Repo::discover(p).unwrap());
+    let before = jj_ok(p, &["op", "log", "--no-graph", "-n1", "-T", "id.short()"]);
+    jj_ok(p, &["describe", "-m", "one"]);
+    jj_ok(p, &["--at-op", &before, "describe", "-m", "two"]);
+    let heads = jj.repo().op_heads().unwrap();
+
+    assert!(jj.graph("all()", true).is_err());
+    assert_eq!(jj.repo().op_heads().unwrap(), heads);
 }
 
 #[test]

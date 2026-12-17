@@ -122,12 +122,13 @@ const CHANGE_TEMPLATE: &str = r#"json({
 /// Unused config that `Jj::run` passes so jj records it in the operation's `args`.
 pub const GUI_MARKER: &str = "jjdo.gui=true";
 
-const READ_FLAGS: [&str; 4] = [
-    "--color=never",
-    "--no-pager",
-    "--at-op=@",
-    "--ignore-working-copy",
-];
+/// Flags of a read that records the working copy but never merges divergent operations.
+const SNAPSHOT_FLAGS: [&str; 3] = ["--color=never", "--no-pager", "--at-op=@"];
+
+const READ_FLAGS: [&str; 4] = {
+    let [color, pager, at_op] = SNAPSHOT_FLAGS;
+    [color, pager, at_op, "--ignore-working-copy"]
+};
 
 /// A change's diff with the commit it was read from.
 #[derive(Debug)]
@@ -191,9 +192,19 @@ impl Jj {
         .map(|s| s.trim().to_owned())
     }
 
-    pub fn graph(&self, revset: &str) -> Result<Vec<Change>, String> {
+    /// Returns the changes of `revset`. `snapshot` records the working copy first.
+    ///
+    /// # Errors
+    ///
+    /// Fails when jj does, including on divergent operation heads.
+    pub fn graph(&self, revset: &str, snapshot: bool) -> Result<Vec<Change>, String> {
+        let flags: &[&str] = if snapshot {
+            &SNAPSHOT_FLAGS
+        } else {
+            &READ_FLAGS
+        };
         let out = self.read(
-            &READ_FLAGS,
+            flags,
             &["log", "--revision", revset, "--template", CHANGE_TEMPLATE],
         )?;
         // Graph mode orders changes by branch like the CLI; drop the glyph columns.

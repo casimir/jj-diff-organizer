@@ -9,9 +9,9 @@ interface GraphState {
   revset: string;
   changes: Change[];
   error: string | null;
-  init: (info: RepoInfo) => Promise<void>;
+  init: (info: RepoInfo) => void;
   setRevset: (revset: string) => Promise<void>;
-  refresh: () => Promise<void>;
+  refresh: (snapshot?: boolean) => Promise<void>;
 }
 
 let latestRefresh = 0;
@@ -37,20 +37,17 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   changes: [],
   error: null,
 
-  init: async (info) => {
-    set({ root: info.root, revset: info.default_revset });
-    await get().refresh();
-  },
+  init: (info) => set({ root: info.root, revset: info.default_revset }),
 
   setRevset: async (revset) => {
     set({ revset });
     await get().refresh();
   },
 
-  refresh: async () => {
+  refresh: async (snapshot = false) => {
     const seq = ++latestRefresh;
     try {
-      const changes = await api.graph(get().revset);
+      const changes = await api.graph(get().revset, snapshot);
       if (seq === latestRefresh) set({ changes, error: null });
     } catch (e) {
       if (seq === latestRefresh) set({ error: errorMessage(e) });

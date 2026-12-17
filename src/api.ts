@@ -11,7 +11,7 @@ import type { Change, Entry, FileView, HunkRef, Marks, RepoInfo, Run, Settings, 
 export const startDir = () => invoke<string | null>("start_dir");
 export const currentRepo = () => invoke<RepoInfo | null>("current_repo");
 export const openRepo = (path: string) => invoke<RepoInfo>("open_repo", { path });
-export const graph = (revset: string) => invoke<Change[]>("graph", { revset });
+export const graph = (revset: string, snapshot: boolean) => invoke<Change[]>("graph", { revset, snapshot });
 export const successors = (revset: string, changeId: string) =>
   invoke<string[]>("successors", { revset, changeId });
 export const show = (changeId: string) => invoke<FileView[]>("show", { changeId });
@@ -40,6 +40,10 @@ export const ptyWrite = (data: string) => invoke<void>("pty_write", { data });
 export const ptyResize = (cols: number, rows: number) => invoke<void>("pty_resize", { cols, rows });
 
 export const onRepoChanged = (handler: () => void) => getCurrentWebviewWindow().listen("repo-changed", handler);
+export const onWorkingCopyChanged = (handler: () => void) =>
+  getCurrentWebviewWindow().listen("working-copy-changed", handler);
+export const onWindowFocused = (handler: () => void) =>
+  getCurrentWindow().onFocusChanged(({ payload: focused }) => focused && handler());
 export const onReviewChanged = (handler: (changeIds: string[]) => void) =>
   getCurrentWebviewWindow().listen<string[]>("review-changed", (event) => handler(event.payload));
 
