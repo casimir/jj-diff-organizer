@@ -11,6 +11,8 @@ export function change(id: string, overrides: Partial<Change> = {}): Change {
     committed_ms: 0,
     bookmarks: [],
     unsynced_bookmarks: [],
+    tags: [],
+    unsynced_tags: [],
     wc: false,
     immutable: false,
     divergent: false,

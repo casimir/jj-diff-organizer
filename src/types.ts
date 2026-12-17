@@ -19,6 +19,8 @@ export interface Change {
   committed_ms: number;
   bookmarks: string[];
   unsynced_bookmarks: string[];
+  tags: string[];
+  unsynced_tags: string[];
   wc: boolean;
   immutable: boolean;
   divergent: boolean;

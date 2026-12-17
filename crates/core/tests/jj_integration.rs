@@ -406,6 +406,29 @@ fn a_pure_rename_keeps_its_source_path_and_has_no_content_change() {
 }
 
 #[test]
+fn a_tag_is_unsynced_once_it_moves_away_from_its_pushed_target() {
+    let dir = init_repo();
+    let p = dir.path();
+    let remote = tempfile::tempdir().unwrap();
+    jj_ok(remote.path(), &["git", "init", "."]);
+    let url = remote.path().to_str().unwrap();
+    jj_ok(p, &["git", "remote", "add", "origin", url]);
+    jj_ok(p, &["describe", "-m", "first"]);
+    jj_ok(p, &["tag", "set", "v1", "-r", "@"]);
+    jj_ok(p, &["git", "push", "--remote", "origin", "--tag", "v1"]);
+    let jj = Jj::new(Repo::discover(p).unwrap());
+    let tagged = || jj.graph("tags()").unwrap().remove(0);
+
+    let pushed = tagged();
+    assert_eq!(pushed.tags, ["v1"]);
+    assert!(pushed.unsynced_tags.is_empty());
+
+    jj_ok(p, &["new", "-m", "second"]);
+    jj_ok(p, &["tag", "set", "v1", "-r", "@", "--allow-move"]);
+    assert_eq!(tagged().unsynced_tags, ["v1"]);
+}
+
+#[test]
 fn op_log_reads_every_op_including_the_root_at_epoch_zero() {
     let dir = init_repo();
     let jj = Jj::new(Repo::discover(dir.path()).unwrap());

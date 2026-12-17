@@ -6,8 +6,9 @@ import { GRAPH_GROUP } from "@/core/dnd/targets/row";
 import type { Row } from "@/core/layout";
 import { useDragObject } from "@/hooks/useDragObject";
 import { useDropTarget } from "@/hooks/useDropTarget";
-import { ChipTone } from "@/ui/components/Chip";
+import { Chip, ChipTone } from "@/ui/components/Chip";
 import { ListRow } from "@/ui/components/ListRow";
+import { RefName } from "@/ui/components/RefName";
 import { RelativeTime } from "@/ui/components/RelativeTime";
 import { DragLabel } from "@/ui/widgets/DragLabel";
 
@@ -107,11 +108,15 @@ export const GraphRow = memo(function GraphRow({
                 id={`bookmark:${b}`}
                 object={{ kind: "bookmark", name: b }}
                 tone={ChipTone.Accent}
-                className="min-w-0 truncate"
+                className="flex min-w-0"
               >
-                {b}
-                {change.unsynced_bookmarks.includes(b) && "*"}
+                <RefName name={b} unsynced={change.unsynced_bookmarks.includes(b)} />
               </DragLabel>
+            ))}
+            {change.tags.map((t) => (
+              <Chip key={`tag:${t}`} tone={ChipTone.Neutral} className="flex min-w-0">
+                <RefName name={t} unsynced={change.unsynced_tags.includes(t)} />
+              </Chip>
             ))}
           </div>
           <RelativeTime ms={change.committed_ms} className="shrink-0 text-muted" />

@@ -61,6 +61,14 @@ edit src/ui/beta.txt 28 "beta line 28 (main-2)"
 edit docs/gamma.txt 15 "gamma line 15 (main-2)"
 
 age $((2 * 7 * DAY))
+long_tag=v0.2.0-very-long-release-candidate-name
+remote="$root/sandbox/remote"
+rm -rf "$remote"
+jj git init "$remote"
+jj git remote add origin "$remote"
+jj tag set "$long_tag" -r @
+jj git push --remote origin --tag "$long_tag" >/dev/null
+
 jj new -m "main-3: alpha title" >/dev/null
 edit src/alpha.txt 1 "alpha line 1 (main-3)"
 
@@ -70,6 +78,8 @@ edit src/alpha.txt 2 "alpha line 2 (main)"
 edit src/alpha.txt 25 "alpha line 25 (main)"
 age $((4 * DAY))
 jj bookmark create main -r @ >/dev/null
+jj tag set v0.1.0 -r @ >/dev/null
+jj tag set "$long_tag" -r @ --allow-move >/dev/null
 cat >> "$(jj config path --repo)" <<'TOML'
 
 [revset-aliases]
