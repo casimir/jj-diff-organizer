@@ -5,6 +5,7 @@ import { useIsReviewable, useSelectionStore } from "@/store/selection";
 import { ErrorText } from "@/ui/components/ErrorText";
 import { Handle } from "@/ui/components/Handle";
 import { Hint } from "@/ui/components/Hint";
+import { Spinner } from "@/ui/components/Spinner";
 import { StatusBar } from "@/ui/components/StatusBar";
 import { DiffSummary } from "@/ui/widgets/DiffSummary";
 import { DiffView } from "@/ui/widgets/DiffView";
@@ -13,10 +14,17 @@ import { TrashZone } from "@/ui/widgets/TrashZone";
 
 export function DetailsPane() {
   const selectedId = useSelectionStore((s) => s.selection?.change);
+  const following = useSelectionStore((s) => s.following);
 
   return (
     <div className="relative h-full">
       {selectedId ? <Details /> : <div className="p-2 text-muted">Select a change in the graph.</div>}
+      {following && (
+        <div className="absolute inset-0 z-(--z-sticky) flex items-start gap-2 bg-canvas p-2 text-muted">
+          <Spinner />
+          Finding where the change went…
+        </div>
+      )}
       <TrashZone />
     </div>
   );

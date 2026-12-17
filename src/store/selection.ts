@@ -27,6 +27,7 @@ interface SelectionState {
   selection: Selection | null;
   remembered: Record<string, Selection>;
   reveal: Reveal | null;
+  following: boolean;
   selectChange: (changeId: string) => void;
   moveChange: (step: 1 | -1) => void;
   selectWorkingCopy: () => void;
@@ -78,6 +79,7 @@ export const useSelectionStore = create<SelectionState>((set, get) => {
     selection: null,
     remembered: {},
     reveal: null,
+    following: false,
 
     selectChange: (changeId) => {
       const { selection, remembered } = get();
@@ -86,6 +88,7 @@ export const useSelectionStore = create<SelectionState>((set, get) => {
       set({
         selection: remembered[changeId] ?? { change: changeId },
         remembered: selection ? { ...remembered, [selection.change]: selection } : remembered,
+        following: false,
       });
       useDiffStore.getState().load(changeId);
     },
@@ -204,7 +207,7 @@ export const useSelectionStore = create<SelectionState>((set, get) => {
   };
 });
 
-async function followVanished(changeId: string, revset: string, seq: number) {
+async function followVanished(changeId: string, seq: number) {
   const bare = bareChangeId(changeId);
   if (bare !== changeId && useGraphStore.getState().changes.some((c) => c.change_id === bare)) {
     useSelectionStore.getState().selectChange(bare);
@@ -214,8 +217,10 @@ async function followVanished(changeId: string, revset: string, seq: number) {
   let successor: string | undefined;
   let error: string | null = null;
   try {
-    const ids = await api.successors(revset, bare);
-    if (ids.length === 1) successor = ids[0];
+    const ids = await api.successors(bare);
+    const { changes } = useGraphStore.getState();
+    const shown = ids.filter((id) => changes.some((c) => c.change_id === id));
+    if (shown.length === 1) successor = shown[0];
   } catch (e) {
     error = errorMessage(e);
   }
@@ -225,7 +230,7 @@ async function followVanished(changeId: string, revset: string, seq: number) {
     useSelectionStore.getState().selectChange(successor);
     return;
   }
-  useSelectionStore.setState({ selection: null });
+  useSelectionStore.setState({ selection: null, following: false });
   useDiffStore.getState().load(null);
   if (error) {
     useGraphStore.setState({ error });
@@ -247,7 +252,9 @@ useGraphStore.subscribe((graph, prev) => {
 
   const seq = ++latestFollow;
   const { selection } = useSelectionStore.getState();
-  if (selection && !graph.changes.some((c) => c.change_id === selection.change)) {
-    void followVanished(selection.change, graph.revset, seq);
+  const vanished = !!selection && !graph.changes.some((c) => c.change_id === selection.change);
+  useSelectionStore.setState({ following: vanished });
+  if (selection && vanished) {
+    void followVanished(selection.change, seq);
   }
 });

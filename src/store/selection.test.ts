@@ -22,7 +22,7 @@ const open = async (changeId: string, files: FileView[], marks: Marks = {}) => {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  useSelectionStore.setState({ selection: null, remembered: {}, reveal: null });
+  useSelectionStore.setState({ selection: null, remembered: {}, reveal: null, following: false });
   useDiffStore.getState().load(null);
   useGraphStore.setState({ revset: "all()", changes: [change("x"), change("y")], error: null });
 });
@@ -56,11 +56,12 @@ describe("when the selected change left the graph", () => {
     await useGraphStore.getState().refresh();
 
     await vi.waitFor(() => expect(selection().selection?.change).toBe("y"));
-    expect(api.successors).toHaveBeenCalledWith("all()", "x");
+    expect(api.successors).toHaveBeenCalledWith("x");
+    expect(selection().following).toBe(false);
   });
 
   it.each([[[]], [["y", "z"]]])("selects nothing without an error when successors are %j", async (ids) => {
-    vi.mocked(api.graph).mockResolvedValue([change("y")]);
+    vi.mocked(api.graph).mockResolvedValue([change("y"), change("z")]);
     vi.mocked(api.successors).mockResolvedValue(ids);
 
     await useGraphStore.getState().refresh();
@@ -68,6 +69,42 @@ describe("when the selected change left the graph", () => {
     await vi.waitFor(() => expect(selection().selection).toBeNull());
     expect(useGraphStore.getState().error).toBeNull();
     expect(useDiffStore.getState().files).toEqual([]);
+  });
+
+  it("follows the only successor the graph shows", async () => {
+    vi.mocked(api.graph).mockResolvedValue([change("y")]);
+    vi.mocked(api.successors).mockResolvedValue(["hidden", "y"]);
+
+    await useGraphStore.getState().refresh();
+
+    await vi.waitFor(() => expect(selection().selection?.change).toBe("y"));
+  });
+
+  it("does not select a successor the graph hides", async () => {
+    vi.mocked(api.graph).mockResolvedValue([change("y")]);
+    vi.mocked(api.successors).mockResolvedValue(["hidden"]);
+
+    await useGraphStore.getState().refresh();
+
+    await vi.waitFor(() => expect(selection().selection).toBeNull());
+    expect(selection().following).toBe(false);
+  });
+
+  it("is following until the change comes back, and then ignores the late answer", async () => {
+    let answer = (_ids: string[]) => {};
+    const search = new Promise<string[]>((resolve) => (answer = resolve));
+    vi.mocked(api.successors).mockReturnValue(search);
+    vi.mocked(api.graph).mockResolvedValueOnce([change("y")]).mockResolvedValue([change("x"), change("y")]);
+
+    await useGraphStore.getState().refresh();
+    expect(selection().following).toBe(true);
+
+    await useGraphStore.getState().refresh();
+    expect(selection().following).toBe(false);
+
+    answer(["y"]);
+    await search;
+    expect(selection().selection?.change).toBe("x");
   });
 
   it("selects nothing and reports it when the successor query fails", async () => {

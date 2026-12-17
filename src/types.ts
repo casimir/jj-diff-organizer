@@ -49,7 +49,6 @@ export interface Entry {
 
 export interface RepoInfo {
   root: string;
-  default_revset: string;
 }
 
 export const FileStatus = {

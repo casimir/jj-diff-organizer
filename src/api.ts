@@ -12,8 +12,7 @@ export const startDir = () => invoke<string | null>("start_dir");
 export const currentRepo = () => invoke<RepoInfo | null>("current_repo");
 export const openRepo = (path: string) => invoke<RepoInfo>("open_repo", { path });
 export const graph = (revset: string, snapshot: boolean) => invoke<Change[]>("graph", { revset, snapshot });
-export const successors = (revset: string, changeId: string) =>
-  invoke<string[]>("successors", { revset, changeId });
+export const successors = (changeId: string) => invoke<string[]>("successors", { changeId });
 export const show = (changeId: string) => invoke<FileView[]>("show", { changeId });
 export const marks = (changeId: string) => invoke<Marks>("marks", { changeId });
 export const reviewSetHunk = (changeId: string, path: string, key: string, reviewed: boolean, shownKeys: string[]) =>

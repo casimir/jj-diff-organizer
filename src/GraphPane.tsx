@@ -16,7 +16,6 @@ import { GraphRow } from "@/ui/widgets/GraphRow";
 const selectChange = (changeId: string) => useSelectionStore.getState().selectChange(changeId);
 
 export function GraphPane() {
-  const revset = useGraphStore((s) => s.revset);
   const changes = useGraphStore((s) => s.changes);
   const error = useGraphStore((s) => s.error);
   const selectedId = useSelectionStore((s) => s.selection?.change);
@@ -28,7 +27,7 @@ export function GraphPane() {
   return (
     <div data-pane="graph" tabIndex={-1} className="flex h-full flex-col outline-none">
       <Header>
-        <RevsetInput key={revset} initial={revset} />
+        <RevsetInput />
       </Header>
       {error && <ErrorText className="border-b border-danger">{error}</ErrorText>}
       <div
@@ -55,15 +54,20 @@ export function GraphPane() {
   );
 }
 
-function RevsetInput({ initial }: { initial: string }) {
-  const [value, setValue] = useState(initial);
+function RevsetInput() {
+  const [value, setValue] = useState("");
   return (
     <TextInput
       className="min-w-0 flex-1"
+      placeholder="Default from revsets.log"
       value={value}
       onChange={(e) => setValue(e.target.value)}
       onKeyDown={(e) => {
-        if (e.key === "Enter") void useGraphStore.getState().setRevset(value);
+        if (e.key === "Enter") {
+          const revset = value.trim();
+          setValue(revset);
+          void useGraphStore.getState().setRevset(revset);
+        }
       }}
     />
   );

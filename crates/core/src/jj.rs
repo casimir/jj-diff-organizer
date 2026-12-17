@@ -184,15 +184,8 @@ impl Jj {
         }
     }
 
-    pub fn default_revset(&self) -> Result<String, String> {
-        self.read(
-            &["--ignore-working-copy"],
-            &["config", "get", "revsets.log"],
-        )
-        .map(|s| s.trim().to_owned())
-    }
-
-    /// Returns the changes of `revset`. `snapshot` records the working copy first.
+    /// Returns the changes of `revset`, or of jj's default when it is empty. `snapshot` records
+    /// the working copy first.
     ///
     /// # Errors
     ///
@@ -203,15 +196,16 @@ impl Jj {
         } else {
             &READ_FLAGS
         };
-        let out = self.read(
-            flags,
-            &["log", "--revision", revset, "--template", CHANGE_TEMPLATE],
-        )?;
+        let mut args = vec!["log", "--template", CHANGE_TEMPLATE];
+        if !revset.is_empty() {
+            args.extend(["--revision", revset]);
+        }
+        let out = self.read(flags, &args)?;
         // Graph mode orders changes by branch like the CLI; drop the glyph columns.
         parse_lines(out.lines().filter_map(|l| l.find('{').map(|i| &l[i..])))
     }
 
-    pub fn successors(&self, revset: &str, change_id: &str) -> Result<Vec<String>, String> {
+    pub fn successors(&self, change_id: &str) -> Result<Vec<String>, String> {
         if !change_id.chars().all(|c| c.is_ascii_alphanumeric()) {
             return Err(format!("invalid change id: {change_id}"));
         }
@@ -223,7 +217,7 @@ impl Jj {
             &[
                 "evolog",
                 "--revisions",
-                revset,
+                "all()",
                 "--no-graph",
                 "--template",
                 &template,

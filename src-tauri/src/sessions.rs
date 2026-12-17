@@ -79,14 +79,12 @@ impl Sessions {
 #[derive(Serialize)]
 pub struct RepoInfo {
     root: String,
-    default_revset: String,
 }
 
-pub fn repo_info(jj: &Jj) -> Result<RepoInfo, String> {
-    Ok(RepoInfo {
+pub fn repo_info(jj: &Jj) -> RepoInfo {
+    RepoInfo {
         root: jj.repo().root.display().to_string(),
-        default_revset: jj.default_revset()?,
-    })
+    }
 }
 
 pub fn open(handle: &AppHandle, label: &str, repo: Repo) -> Result<(Session, RepoInfo), String> {
@@ -95,7 +93,7 @@ pub fn open(handle: &AppHandle, label: &str, repo: Repo) -> Result<(Session, Rep
     let store = Store::open(repo.root.join(".jj").join("jjdo").join("reviews"))?;
     store.prune(&jj.mutable_change_ids()?)?;
 
-    let info = repo_info(&jj)?;
+    let info = repo_info(&jj);
     let on_review = handle.clone();
     let review_label = label.to_owned();
     let review_watch = ReviewWatch::start(store.dir(), move |ids| {

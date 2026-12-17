@@ -37,7 +37,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   changes: [],
   error: null,
 
-  init: (info) => set({ root: info.root, revset: info.default_revset }),
+  init: (info) => set({ root: info.root }),
 
   setRevset: async (revset) => {
     set({ revset });

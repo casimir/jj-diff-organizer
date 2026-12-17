@@ -445,6 +445,25 @@ fn change_id(dir: &Path, rev: &str) -> String {
 }
 
 #[test]
+fn an_empty_revset_graphs_the_currently_configured_default() {
+    let dir = init_repo();
+    let p = dir.path();
+    jj_ok(p, &["describe", "-m", "first"]);
+    jj_ok(p, &["new", "-m", "second"]);
+    let jj = Jj::new(Repo::discover(p).unwrap());
+    let shown = || -> Vec<String> {
+        let changes = jj.graph("", false).unwrap();
+        changes.into_iter().map(|c| c.desc).collect()
+    };
+
+    jj_ok(p, &["config", "set", "--repo", "revsets.log", "@"]);
+    assert_eq!(shown(), ["second"]);
+
+    jj_ok(p, &["config", "set", "--repo", "revsets.log", "@-"]);
+    assert_eq!(shown(), ["first"]);
+}
+
+#[test]
 fn successors_follow_a_squash_but_not_an_abandon() {
     let (dir, old, new) = two_hunk_repo();
     let p = dir.path();
@@ -453,18 +472,14 @@ fn successors_follow_a_squash_but_not_an_abandon() {
     let target = change_id(p, "target");
     let keys = hunk_keys(&old, &new);
 
-    assert!(jj.successors("all()", &source).unwrap().is_empty());
+    assert!(jj.successors(&source).unwrap().is_empty());
 
     let out = squash_hunk(p, &keys[0]);
     assert!(out.status.success());
-    assert_eq!(jj.successors("all()", &source).unwrap(), [target]);
+    assert_eq!(jj.successors(&source).unwrap(), [target]);
 
     jj_ok(p, &["abandon", "source"]);
-    assert!(
-        jj.successors("all()", &change_id(p, "target"))
-            .unwrap()
-            .is_empty()
-    );
+    assert!(jj.successors(&change_id(p, "target")).unwrap().is_empty());
 }
 
 #[test]
@@ -527,5 +542,5 @@ fn successors_reject_an_id_that_would_break_out_of_the_template() {
     let dir = init_repo();
     let jj = Jj::new(Repo::discover(dir.path()).unwrap());
 
-    assert!(jj.successors("all()", "x\") ++ \"").is_err());
+    assert!(jj.successors("x\") ++ \"").is_err());
 }

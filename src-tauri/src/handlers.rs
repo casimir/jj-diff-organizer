@@ -42,10 +42,9 @@ pub fn current_repo(
     window: WebviewWindow,
     sessions: State<'_, Sessions>,
 ) -> Result<Option<RepoInfo>, String> {
-    let Some(session) = sessions.get(window.label()) else {
-        return Ok(None);
-    };
-    repo_info(&session.jj).map(Some)
+    Ok(sessions
+        .get(window.label())
+        .map(|session| repo_info(&session.jj)))
 }
 
 #[tauri::command(async)]
@@ -78,12 +77,9 @@ pub fn graph(
 pub fn successors(
     window: WebviewWindow,
     sessions: State<'_, Sessions>,
-    revset: String,
     change_id: String,
 ) -> Result<Vec<String>, String> {
-    session_for(&sessions, &window)?
-        .jj
-        .successors(&revset, &change_id)
+    session_for(&sessions, &window)?.jj.successors(&change_id)
 }
 
 #[tauri::command(async)]
