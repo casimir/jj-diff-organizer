@@ -1,3 +1,5 @@
+import { create } from "zustand";
+
 import * as api from "@/api";
 import { useDiffStore } from "@/store/diff";
 import { useGraphStore } from "@/store/graph";
@@ -7,7 +9,8 @@ import type { RepoInfo } from "@/types";
 
 type Refresh = "read" | "snapshot";
 
-let running = false;
+export const useSyncStore = create(() => ({ refreshing: false }));
+
 let pending: Refresh | null = null;
 
 /**
@@ -19,9 +22,9 @@ let pending: Refresh | null = null;
  */
 export async function requestRefresh(kind: Refresh): Promise<void> {
   if (pending !== "snapshot") pending = kind;
-  if (running) return;
+  if (useSyncStore.getState().refreshing) return;
 
-  running = true;
+  useSyncStore.setState({ refreshing: true });
   try {
     while (pending) {
       const snapshot = pending === "snapshot";
@@ -30,7 +33,7 @@ export async function requestRefresh(kind: Refresh): Promise<void> {
       await Promise.all([useDiffStore.getState().refresh(), useHistoryStore.getState().refresh()]);
     }
   } finally {
-    running = false;
+    useSyncStore.setState({ refreshing: false });
   }
 }
 

@@ -11,7 +11,7 @@ import { Handle } from "@/ui/components/Handle";
 import { DetailsPane } from "@/DetailsPane";
 import { GraphPane } from "@/GraphPane";
 import { HistoryPane } from "@/HistoryPane";
-import { RunningNotice } from "@/ui/widgets/RunningNotice";
+import { ActivityNotice } from "@/ui/widgets/ActivityNotice";
 import { TerminalPane } from "@/TerminalPane";
 import { WelcomePage } from "@/WelcomePage";
 
@@ -71,7 +71,7 @@ export function App() {
           </Panel>
         </Group>
       </DragLayer>
-      <RunningNotice />
+      <ActivityNotice />
     </>
   );
 }
