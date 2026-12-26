@@ -1,5 +1,4 @@
 use std::collections::BTreeSet;
-use std::path::Path;
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -7,12 +6,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::diff::{FilePair, parse_git_diff};
-use crate::hunk::HunkOp;
 use crate::repo::Repo;
 use crate::shell_path::jj_command;
-
-/// Name of the diff editor that `hunk_tool_config` defines for a single run.
-pub const HUNK_TOOL: &str = "jjdo-hunk";
 
 /// More context than any file has lines, so each file's hunk holds both of its sides.
 const FULL_CONTEXT: &str = "1000000000";
@@ -329,22 +324,6 @@ fn parse_lines<'a, T: DeserializeOwned>(
         .into_iter()
         .map(|l| serde_json::from_str(l).map_err(|e| format!("bad jj output: {e}: {l}")))
         .collect()
-}
-
-pub fn hunk_tool_config(exe: &Path, op: HunkOp, path: &str, key: &str) -> Vec<String> {
-    let toml_str = |s: &str| serde_json::to_string(s).expect("a string always serializes");
-    let edit_args = [op.command(), "$left", "$right", path, key]
-        .map(toml_str)
-        .join(",");
-    vec![
-        "--config".into(),
-        format!(
-            "merge-tools.{HUNK_TOOL}.program={}",
-            toml_str(&exe.to_string_lossy())
-        ),
-        "--config".into(),
-        format!("merge-tools.{HUNK_TOOL}.edit-args=[{edit_args}]"),
-    ]
 }
 
 pub fn now_ms() -> u64 {

@@ -2,6 +2,7 @@ pub mod diff;
 pub mod generated;
 pub mod history;
 pub mod hunk;
+pub mod hunk_tool;
 pub mod jj;
 pub mod pty;
 pub mod repo;

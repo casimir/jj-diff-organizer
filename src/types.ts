@@ -59,36 +59,29 @@ export const FileStatus = {
 } as const;
 export type FileStatus = (typeof FileStatus)[keyof typeof FileStatus];
 
-export const LineKind = {
-  Context: "context",
-  Added: "added",
-  Removed: "removed",
-  Separator: "separator",
-} as const;
-export type LineKind = (typeof LineKind)[keyof typeof LineKind];
-
-interface Span {
-  text: string;
-  token: string;
-}
-
-export interface DiffLine {
-  old: number | null;
-  new: number | null;
-  kind: LineKind;
-  spans: Span[];
-}
-
 export const BlockKind = {
   Hunk: "hunk",
-  Line: "line",
+  Context: "context",
 } as const;
 export type BlockKind = (typeof BlockKind)[keyof typeof BlockKind];
 
-/** A hunk, identified by its key, or a line outside any hunk. */
-export type Block =
-  | { kind: typeof BlockKind.Hunk; key: string; lines: DiffLine[] }
-  | { kind: typeof BlockKind.Line; line: DiffLine };
+export interface HunkBlock {
+  kind: typeof BlockKind.Hunk;
+  key: string;
+  old: number;
+  new: number;
+  removed: string[];
+  added: string[];
+}
+
+export interface ContextBlock {
+  kind: typeof BlockKind.Context;
+  old: number;
+  new: number;
+  lines: string[];
+}
+
+export type Block = HunkBlock | ContextBlock;
 
 export interface FileView {
   path: string;
@@ -98,6 +91,7 @@ export interface FileView {
   status: FileStatus;
   binary: boolean;
   generated: boolean;
+  diff_digest: string;
   blocks: Block[];
 }
 
@@ -115,5 +109,6 @@ export interface HunkId {
 }
 
 export interface HunkRef extends HunkId {
+  change: string;
   op: HunkOp;
 }

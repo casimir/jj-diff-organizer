@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "react-diff-view/style/index.css";
 
 @theme {
   --color-canvas: light-dark(var(--color-white), var(--color-zinc-900));
@@ -17,7 +18,10 @@
   --color-special: light-dark(var(--color-purple-700), var(--color-purple-400));
   --color-change-id: light-dark(var(--color-amber-700), var(--color-amber-400));
   --color-added: light-dark(var(--color-green-100), color-mix(in oklab, var(--color-green-950), var(--color-green-900)));
+  --color-added-word: light-dark(var(--color-green-300), var(--color-green-800));
   --color-removed: light-dark(var(--color-red-100), color-mix(in oklab, var(--color-red-950), var(--color-red-900)));
+  --color-removed-word: light-dark(var(--color-red-300), var(--color-red-800));
+  --color-syntax-comment: light-dark(var(--color-zinc-600), var(--color-zinc-400));
   --color-syntax-keyword: light-dark(var(--color-purple-700), var(--color-purple-300));
   --color-syntax-string: light-dark(var(--color-amber-700), var(--color-amber-300));
   --color-syntax-number: light-dark(var(--color-orange-700), var(--color-orange-300));
@@ -28,6 +32,13 @@
   --spacing-target: 24px;
   --text-badge: 11px;
   --text-badge--line-height: 1rem;
+  --animate-delayed-appear: appear 1ms 200ms both;
+
+  @keyframes appear {
+    from {
+      visibility: hidden;
+    }
+  }
 }
 
 :root {
@@ -40,6 +51,34 @@
   --z-overlay: 50;
   --z-sticky: 10;
   --z-trash: 20;
+
+  --diff-font-family: var(--font-mono);
+  --diff-selection-background-color: var(--color-selected);
+  --diff-gutter-insert-background-color: var(--color-added);
+  --diff-gutter-delete-background-color: var(--color-removed);
+  --diff-code-insert-background-color: var(--color-added);
+  --diff-code-delete-background-color: var(--color-removed);
+  --diff-code-insert-edit-background-color: var(--color-added-word);
+  --diff-code-delete-edit-background-color: var(--color-removed-word);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+html,
+body {
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--color-canvas);
+  color: var(--color-fg);
+  font-family: system-ui, sans-serif;
+  font-size: 13px;
 }
 
 :where([data-drag]):focus {
@@ -120,21 +159,74 @@
   background-color: var(--color-selected);
 }
 
-html,
-body,
-#root {
-  height: 100%;
-  margin: 0;
+.diff-line {
+  line-height: inherit;
 }
 
-html,
-body {
-  overscroll-behavior: none;
+.diff-gutter-col {
+  width: calc(var(--spacing) * 10);
 }
 
-body {
-  background: var(--color-canvas);
-  color: var(--color-fg);
-  font-family: system-ui, sans-serif;
-  font-size: 13px;
+.diff-gutter {
+  padding: 0 var(--spacing) 0 0;
+  color: var(--color-muted);
+  cursor: inherit;
+}
+
+.diff-code {
+  position: relative;
+  padding: 0 0 0 calc(var(--spacing) * 4);
+}
+
+.diff-code-insert::before,
+.diff-code-delete::before {
+  position: absolute;
+  left: 0;
+  color: var(--color-muted);
+  user-select: none;
+}
+
+.diff-code-insert::before {
+  content: "+";
+}
+
+.diff-code-delete::before {
+  content: "-";
+}
+
+/* Some token names are also Tailwind utilities that change `display`, such as `table`. */
+.diff .token {
+  display: inline;
+}
+
+.token:is(.comment, .prolog, .cdata, .doctype) {
+  color: var(--color-syntax-comment);
+}
+
+.token:is(.keyword, .atrule, .important, .bold) {
+  color: var(--color-syntax-keyword);
+}
+
+.token:is(.string, .char, .attr-value, .regex, .template-string, .url, .code-snippet) {
+  color: var(--color-syntax-string);
+}
+
+.token:is(.number, .boolean, .constant) {
+  color: var(--color-syntax-number);
+}
+
+.token:is(.class-name, .builtin, .tag, .namespace, .title) {
+  color: var(--color-syntax-type);
+}
+
+.token.function {
+  color: var(--color-syntax-function);
+}
+
+.token:is(.attr-name, .decorator, .annotation, .attribute, .italic) {
+  color: var(--color-syntax-attribute);
+}
+
+.token:is(.operator, .punctuation) {
+  color: var(--color-dim);
 }

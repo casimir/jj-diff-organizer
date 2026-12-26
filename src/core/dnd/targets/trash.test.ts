@@ -40,7 +40,7 @@ describe("trashHandler", () => {
     expect(argsOf(hunk, true)).toEqual([
       "diffedit", "-r", "x", "--tool", HUNK_TOOL, "--restore-descendants", "src/a.ts",
     ]);
-    expect(commandOf(hunk, false)).toMatchObject({ hunk: { op: "revert", path: "src/a.ts", key: "d1" } });
+    expect(commandOf(hunk, false)).toMatchObject({ hunk: { change: "x", op: "revert", path: "src/a.ts", key: "d1" } });
   });
 
   it("refuses the working copy label and immutable changes", () => {

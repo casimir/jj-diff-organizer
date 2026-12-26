@@ -5,11 +5,10 @@ use std::sync::Arc;
 use jjdo_core::diff::{FileView, file_view};
 use jjdo_core::generated::generated_paths;
 use jjdo_core::history::Entry;
-use jjdo_core::hunk::HunkOp;
-use jjdo_core::jj::{Change, Run, hunk_tool_config};
+use jjdo_core::hunk_tool::{HunkRef, PreparedHunk, prepare};
+use jjdo_core::jj::{Change, Run};
 use jjdo_core::pty::Pty;
 use jjdo_core::review::{FileKeys, FileMarks};
-use serde::Deserialize;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, State, WebviewWindow};
 
@@ -170,13 +169,6 @@ pub fn review_set_group(
         .set_group(&change_id, reviewed, &files)
 }
 
-#[derive(Deserialize)]
-pub struct HunkRef {
-    op: HunkOp,
-    path: String,
-    key: String,
-}
-
 #[tauri::command(async)]
 pub fn run_jj(
     handle: AppHandle,
@@ -185,15 +177,16 @@ pub fn run_jj(
     args: Vec<String>,
     hunk: Option<HunkRef>,
 ) -> Result<Run, String> {
-    let config = match hunk {
-        Some(h) => {
-            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            hunk_tool_config(&exe, h.op, &h.path, &h.key)
-        }
-        None => Vec::new(),
-    };
     let session = session_for(&sessions, &window)?;
-    let run = session.jj.run(sessions.next_run_id(), &args, &config);
+    let prepared = match hunk {
+        Some(hunk) => {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            Some(prepare(&session.jj, &exe, &hunk)?)
+        }
+        None => None,
+    };
+    let config = prepared.as_ref().map_or(&[][..], PreparedHunk::config);
+    let run = session.jj.run(sessions.next_run_id(), &args, config);
     session.record_if_failed(&run);
     notify_changed(&handle, window.label(), run.op_after.clone());
     Ok(run)

@@ -1,4 +1,4 @@
-import { BlockKind, LineKind, type FileView, type Marks } from "@/types";
+import { BlockKind, type FileView, type Marks } from "@/types";
 
 export const HunkState = {
   Reviewed: "reviewed",
@@ -88,9 +88,9 @@ export interface Stat {
 }
 
 export function diffStat(files: FileView[]): Stat {
-  const lines = files.flatMap((f) => f.blocks.flatMap((b) => (b.kind === BlockKind.Hunk ? b.lines : [])));
+  const hunks = files.flatMap((f) => f.blocks.filter((b) => b.kind === BlockKind.Hunk));
   return {
-    added: lines.filter((l) => l.kind === LineKind.Added).length,
-    removed: lines.filter((l) => l.kind === LineKind.Removed).length,
+    added: hunks.reduce((sum, h) => sum + h.added.length, 0),
+    removed: hunks.reduce((sum, h) => sum + h.removed.length, 0),
   };
 }

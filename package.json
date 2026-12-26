@@ -15,6 +15,7 @@
     "@dnd-kit/collision": "0.5.3",
     "@dnd-kit/geometry": "0.5.3",
     "@dnd-kit/react": "0.5.3",
+    "@isaacs/ttlcache": "^3.0.2",
     "@tauri-apps/api": "^2.12.4",
     "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
     "@tauri-apps/plugin-dialog": "^2.8.4",
@@ -23,9 +24,11 @@
     "@xterm/xterm": "^6.0.0",
     "lucide-react": "^1.70.0",
     "react": "^19.3.1",
+    "react-diff-view": "^3.3.3",
     "react-dom": "^19.3.1",
     "react-resizable-panels": "^4.16.1",
     "react-timeago": "^8.3.0",
+    "refractor": "^3.6.0",
     "zustand": "^5.0.16"
   },
   "devDependencies": {
@@ -33,6 +36,7 @@
     "@tauri-apps/cli": "^2.12.4",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/refractor": "^3.4.1",
     "@vitejs/plugin-react": "^6.1.2",
     "tailwindcss": "^4.3.3",
     "typescript": "^7.0.2",

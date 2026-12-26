@@ -23,7 +23,7 @@ export function change(id: string, overrides: Partial<Change> = {}): Change {
 }
 
 export function file(path: string, keys: string[], overrides: Partial<FileView> = {}): FileView {
-  const blocks = keys.map((key) => ({ kind: BlockKind.Hunk, key, lines: [] }));
+  const blocks = keys.map((key) => ({ kind: BlockKind.Hunk, key, old: 1, new: 1, removed: [], added: [] }));
   return {
     path,
     old_path: null,
@@ -32,6 +32,7 @@ export function file(path: string, keys: string[], overrides: Partial<FileView> 
     status: FileStatus.Modified,
     binary: false,
     generated: false,
+    diff_digest: keys.join(),
     blocks,
     ...overrides,
   };

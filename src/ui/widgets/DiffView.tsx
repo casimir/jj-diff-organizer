@@ -1,64 +1,24 @@
 import { useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from "react";
+import type { HunkTokens } from "react-diff-view";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
 import type { DragObject } from "@/core/dnd/objects";
+import { FOLD, foldBlocks } from "@/core/diffLines";
 import { diffStat, fileState, hunkState, isCollapsed } from "@/core/hunks";
+import { languageFor } from "@/core/language";
 import { sameLeaf, showsHunks } from "@/core/selection";
 import { useDragObject } from "@/hooks/useDragObject";
+import { useHighlighter } from "@/hooks/useHighlighter";
+import { useTokens } from "@/hooks/useTokens";
+import type { Highlighter } from "@/highlight/highlighter";
 import { useDiffStore } from "@/store/diff";
 import { useSelectedChange, useSelectionStore } from "@/store/selection";
-import { BlockKind, FileStatus, LineKind, type DiffLine, type FileView } from "@/types";
+import { BlockKind, FileStatus, type FileView, type HunkBlock } from "@/types";
 import { CopyButton } from "@/ui/components/CopyButton";
 import { Header } from "@/ui/components/Header";
+import { DiffLines } from "@/ui/widgets/DiffLines";
 import { DiffStat } from "@/ui/widgets/DiffStat";
 import { ReviewDot } from "@/ui/widgets/ReviewDot";
-
-const TOKEN_CLASS: Record<string, string> = {
-  keyword: "text-syntax-keyword",
-  stringlit: "text-syntax-string",
-  comment: "text-muted",
-  number: "text-syntax-number",
-  type: "text-syntax-type",
-  function: "text-syntax-function",
-  variable: "text-fg",
-  operator: "text-dim",
-  punctuation: "text-dim",
-  attribute: "text-syntax-attribute",
-};
-
-const LINE_CLASS: Record<LineKind, string> = {
-  [LineKind.Context]: "",
-  [LineKind.Added]: "bg-added",
-  [LineKind.Removed]: "bg-removed",
-  [LineKind.Separator]: "text-muted italic",
-};
-
-const SIGN: Record<LineKind, string> = {
-  [LineKind.Context]: " ",
-  [LineKind.Added]: "+",
-  [LineKind.Removed]: "-",
-  [LineKind.Separator]: " ",
-};
-
-function Line({ line }: { line: DiffLine }) {
-  if (line.kind === LineKind.Separator) {
-    return <div className={`px-2 ${LINE_CLASS[line.kind]}`}>{line.spans.map((s) => s.text).join("")}</div>;
-  }
-  return (
-    <div className={`flex ${LINE_CLASS[line.kind]}`}>
-      <span className="w-10 shrink-0 pr-1 text-right text-muted select-none">{line.old}</span>
-      <span className="w-10 shrink-0 pr-1 text-right text-muted select-none">{line.new}</span>
-      <span className="w-4 shrink-0 text-muted select-none">{SIGN[line.kind]}</span>
-      <span className="min-w-0 whitespace-pre-wrap break-all">
-        {line.spans.map((s, i) => (
-          <span key={i} className={TOKEN_CLASS[s.token]}>
-            {s.text}
-          </span>
-        ))}
-      </span>
-    </div>
-  );
-}
 
 function Gutter({ rail, children, className = "", ...props }: ComponentProps<"div"> & { rail?: ReactNode }) {
   return (
@@ -73,19 +33,21 @@ function Notice({ children }: { children: ReactNode }) {
   return <div className="px-2 py-1 text-dim">{children}</div>;
 }
 
-function Hunk({ file, hunkKey, lines, reviewable }: {
+function Hunk({ file, block, tokens, reviewable }: {
   file: FileView;
-  hunkKey: string;
-  lines: DiffLine[];
+  block: HunkBlock;
+  tokens: HunkTokens | null;
   reviewable: boolean;
 }) {
+  const hunkKey = block.key;
+  const empty = block.removed.length === 0 && block.added.length === 0;
   const state = useDiffStore((s) => hunkState(file, s.marks, hunkKey));
   const pos = { path: file.path, key: hunkKey };
   const selected = useSelectionStore((s) => sameLeaf(s.selection?.file, { path: file.path, hunk: hunkKey }));
   const ref = useRef<HTMLDivElement>(null);
   const change = useSelectedChange();
   const movable =
-    !!change && !change.immutable && lines.length > 0 && (file.status === FileStatus.Modified || file.status === FileStatus.Added);
+    !!change && !change.immutable && !empty && (file.status === FileStatus.Modified || file.status === FileStatus.Added);
   const object: DragObject | undefined = change && {
     kind: "hunk",
     from: change,
@@ -115,10 +77,10 @@ function Hunk({ file, hunkKey, lines, reviewable }: {
         )
       }
     >
-      {lines.length === 0 ? (
+      {empty ? (
         <Notice>{file.binary ? "Binary file" : "No content changes"}</Notice>
       ) : (
-        lines.map((line, i) => <Line key={i} line={line} />)
+        <DiffLines block={block} tokens={tokens} />
       )}
     </Gutter>
   );
@@ -155,9 +117,15 @@ function FilePath({ file }: { file: FileView }) {
   );
 }
 
-function FileDiff({ file, reviewable }: { file: FileView; reviewable: boolean }) {
+function FileDiff({ file, highlighter, reviewable }: {
+  file: FileView;
+  highlighter: Highlighter;
+  reviewable: boolean;
+}) {
   const stat = useMemo(() => diffStat([file]), [file]);
+  const rows = useMemo(() => foldBlocks(file.blocks), [file]);
   const collapsed = useDiffStore((s) => isCollapsed(file, s.marks, s.collapse, reviewable));
+  const tokens = useTokens(highlighter, languageFor(file.path), file.diff_digest, file.blocks, !collapsed);
   const state = useDiffStore((s) => fileState(file, s.marks));
   const selected = useSelectionStore((s) => sameLeaf(s.selection?.file, { path: file.path }));
   const isLeaf = !showsHunks(file, collapsed);
@@ -193,15 +161,21 @@ function FileDiff({ file, reviewable }: { file: FileView; reviewable: boolean })
       </Header>
       {!collapsed && (
         <>
-          {file.blocks.map((block, i) =>
-            block.kind === BlockKind.Line ? (
+          {rows.map((row, i) => {
+            if (row.kind === BlockKind.Hunk) {
+              return <Hunk key={i} file={file} block={row} tokens={tokens} reviewable={reviewable} />;
+            }
+
+            return (
               <Gutter key={i}>
-                <Line line={block.line} />
+                {row.kind === FOLD ? (
+                  <div className="px-2 text-muted italic">{row.count} unmodified lines</div>
+                ) : (
+                  <DiffLines block={row} tokens={tokens} />
+                )}
               </Gutter>
-            ) : (
-              <Hunk key={i} file={file} hunkKey={block.key} lines={block.lines} reviewable={reviewable} />
-            ),
-          )}
+            );
+          })}
         </>
       )}
     </section>
@@ -213,6 +187,7 @@ export function DiffView({ files, reviewable }: { files: FileView[]; reviewable:
   const reveal = useSelectionStore((s) => s.reveal);
   const marks = useDiffStore((s) => s.marks);
   const collapse = useDiffStore((s) => s.collapse);
+  const highlighter = useHighlighter(useDiffStore.getState().reportDetailsError);
 
   useEffect(() => {
     const selected = container.current?.querySelector("[data-selected]");
@@ -251,7 +226,7 @@ export function DiffView({ files, reviewable }: { files: FileView[]; reviewable:
   return (
     <div ref={container} className="h-full overflow-auto font-mono">
       {files.map((file) => (
-        <FileDiff key={file.path} file={file} reviewable={reviewable} />
+        <FileDiff key={file.path} file={file} highlighter={highlighter} reviewable={reviewable} />
       ))}
     </div>
   );

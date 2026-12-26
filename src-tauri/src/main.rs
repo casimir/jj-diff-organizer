@@ -6,7 +6,7 @@ mod windows;
 
 use std::process::ExitCode;
 
-use jjdo_core::hunk::try_editor;
+use jjdo_core::hunk_tool::try_run;
 use tauri::{AppHandle, Manager, RunEvent, WindowEvent};
 
 use sessions::Sessions;
@@ -14,7 +14,7 @@ use windows::{MAIN_WINDOW, Windows};
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(code) = try_editor(&args) {
+    if let Some(code) = try_run(&args) {
         return code;
     }
     run_app();

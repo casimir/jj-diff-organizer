@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use jjdo_core::diff::Status;
 use jjdo_core::generated::generated_paths;
-use jjdo_core::hunk::{HunkOp, hunk_keys};
-use jjdo_core::jj::{HUNK_TOOL, Jj, hunk_tool_config};
+use jjdo_core::hunk::{HunkOp, hunk_keys, new_text, old_text};
+use jjdo_core::hunk_tool::{HUNK_TOOL, HunkRef, PreparedHunk, prepare};
+use jjdo_core::jj::Jj;
 use jjdo_core::repo::Repo;
 use jjdo_core::watch::OpWatch;
 use tempfile::TempDir;
@@ -65,163 +66,151 @@ fn source_repo(old: &str, new: &str) -> TempDir {
 }
 
 /// `source_repo` with two separate edits.
-fn two_hunk_repo() -> (TempDir, String, String) {
-    let old = numbered(&[]);
-    let new = numbered(&[(2, "edited 2"), (18, "edited 18")]);
-    (source_repo(&old, &new), old, new)
+fn two_hunk_repo() -> TempDir {
+    source_repo(
+        &numbered(&[]),
+        &numbered(&[(2, "edited 2"), (18, "edited 18")]),
+    )
 }
 
-fn squash_hunk(dir: &Path, key: &str) -> std::process::Output {
-    squash_hunk_into(dir, "target", key)
+fn open(dir: &Path) -> Jj {
+    Jj::new(Repo::discover(dir).unwrap())
 }
 
-fn squash_hunk_into(dir: &Path, into: &str, key: &str) -> std::process::Output {
-    squash_hunk_to(dir, &["--into", into, "--use-destination-message"], key)
+fn keys(dir: &Path, rev: &str, path: &str) -> Vec<String> {
+    let pairs = open(dir).diff(rev).unwrap().pairs;
+    hunk_keys(&pairs.iter().find(|p| p.path == path).unwrap().lines)
 }
 
-fn squash_hunk_to(dir: &Path, destination: &[&str], key: &str) -> std::process::Output {
-    let probe = env!("CARGO_BIN_EXE_hunk-probe");
-    Command::new("jj")
-        .args(["--no-pager", "--color=never"])
-        .args(hunk_tool_config(
-            Path::new(probe),
-            HunkOp::Keep,
-            "a.txt",
-            key,
-        ))
-        .args(["squash", "--from", "source"])
-        .args(destination)
-        .args(["--tool", HUNK_TOOL])
-        .current_dir(dir)
-        .env("JJ_USER", "test")
-        .env("JJ_EMAIL", "test@example.com")
-        .output()
-        .unwrap()
+fn prepared(dir: &Path, op: HunkOp, path: &str, key: &str) -> Result<PreparedHunk, String> {
+    let hunk = HunkRef {
+        change: String::from("source"),
+        op,
+        path: path.to_owned(),
+        key: key.to_owned(),
+    };
+    prepare(
+        &open(dir),
+        Path::new(env!("CARGO_BIN_EXE_hunk-probe")),
+        &hunk,
+    )
 }
 
-fn revert_hunk(dir: &Path, key: &str) -> std::process::Output {
-    let probe = env!("CARGO_BIN_EXE_hunk-probe");
-    Command::new("jj")
-        .args(["--no-pager", "--color=never"])
-        .args(hunk_tool_config(
-            Path::new(probe),
-            HunkOp::Revert,
-            "a.txt",
-            key,
-        ))
-        .args(["diffedit", "-r", "source", "--tool", HUNK_TOOL, "a.txt"])
-        .current_dir(dir)
-        .env("JJ_USER", "test")
-        .env("JJ_EMAIL", "test@example.com")
-        .output()
-        .unwrap()
+fn run_tool(dir: &Path, hunk: &PreparedHunk, args: &[&str], path: &str) -> std::process::Output {
+    let mut all: Vec<&str> = hunk.config().iter().map(String::as_str).collect();
+    all.extend(args);
+    all.extend(["--tool", HUNK_TOOL, path]);
+    jj(dir, &all)
+}
+
+fn assert_success(out: &std::process::Output) {
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
+fn squash_hunk_to(dir: &Path, destination: &[&str], path: &str, key: &str) {
+    let hunk = prepared(dir, HunkOp::Keep, path, key).unwrap();
+    let args = [&["squash", "--from", "source"], destination].concat();
+    assert_success(&run_tool(dir, &hunk, &args, path));
+}
+
+fn squash_hunk_into(dir: &Path, into: &str, key: &str) {
+    let destination = ["--into", into, "--use-destination-message"];
+    squash_hunk_to(dir, &destination, "a.txt", key);
+}
+
+fn show(dir: &Path, rev: &str, path: &str) -> String {
+    jj_ok(dir, &["file", "show", "-r", rev, path])
 }
 
 #[test]
 fn diffedit_tool_reverts_only_the_selected_hunk() {
-    let (dir, old, new) = two_hunk_repo();
+    let dir = two_hunk_repo();
     let p = dir.path();
-    let keys = hunk_keys(&old, &new);
+    let key = &keys(p, "source", "a.txt")[0];
 
-    let out = revert_hunk(p, &keys[0]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    let hunk = prepared(p, HunkOp::Revert, "a.txt", key).unwrap();
+    assert_success(&run_tool(p, &hunk, &["diffedit", "-r", "source"], "a.txt"));
 
-    assert_eq!(
-        jj_ok(p, &["file", "show", "-r", "source", "a.txt"]),
-        numbered(&[(18, "edited 18")])
-    );
+    assert_eq!(show(p, "source", "a.txt"), numbered(&[(18, "edited 18")]));
 }
 
 #[test]
-fn squash_tool_moves_only_the_selected_hunk() {
-    let (dir, old, new) = two_hunk_repo();
+fn squash_tool_moves_only_the_selected_hunk_and_leaves_other_files() {
+    let dir = two_hunk_repo();
     let p = dir.path();
-    let keys = hunk_keys(&old, &new);
-    assert_eq!(keys.len(), 2);
+    std::fs::write(p.join("b.txt"), "b\n").unwrap();
+    jj_ok(p, &["status"]);
 
-    let out = squash_hunk(p, &keys[0]);
+    squash_hunk_into(p, "target", &keys(p, "source", "a.txt")[0]);
+
+    assert_eq!(show(p, "target", "a.txt"), numbered(&[(2, "edited 2")]));
+    assert_eq!(show(p, "source", "a.txt"), numbered(&[(18, "edited 18")]));
+    assert_eq!(show(p, "source", "b.txt"), "b\n");
     assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
-
-    assert_eq!(
-        jj_ok(p, &["file", "show", "-r", "target", "a.txt"]),
-        numbered(&[(2, "edited 2")])
-    );
-    assert_eq!(
-        jj_ok(p, &["file", "show", "-r", "source", "a.txt"]),
-        numbered(&[(18, "edited 18")])
+        !jj(p, &["file", "show", "-r", "target", "b.txt"])
+            .status
+            .success()
     );
 }
 
 #[test]
 fn squash_tool_moves_the_second_of_two_identical_hunks() {
     let old = "k\nk\nk\nx\nk\nk\nk\nx\nk\nk\nk\n";
-    let new = old.replace('x', "X");
-    let dir = source_repo(old, &new);
+    let dir = source_repo(old, &old.replace('x', "X"));
     let p = dir.path();
-    let keys = hunk_keys(old, &new);
+    let keys = keys(p, "source", "a.txt");
     assert_eq!(keys.len(), 2);
 
-    let out = squash_hunk(p, &keys[1]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    squash_hunk_into(p, "target", &keys[1]);
 
     assert_eq!(
-        jj_ok(p, &["file", "show", "-r", "target", "a.txt"]),
+        show(p, "target", "a.txt"),
         "k\nk\nk\nx\nk\nk\nk\nX\nk\nk\nk\n"
     );
     assert_eq!(
-        jj_ok(p, &["file", "show", "-r", "source", "a.txt"]),
+        show(p, "source", "a.txt"),
         "k\nk\nk\nX\nk\nk\nk\nx\nk\nk\nk\n"
     );
 }
 
 #[test]
-fn squash_tool_moves_a_hunk_from_a_parent_into_the_working_copy() {
-    let (dir, old, new) = two_hunk_repo();
+fn squash_tool_keeps_crlf_and_a_missing_final_newline() {
+    let dir = source_repo("a\r\nb\r\nm\r\nc", "A\r\nb\r\nm\r\nC");
     let p = dir.path();
-    let keys = hunk_keys(&old, &new);
+
+    squash_hunk_into(p, "target", &keys(p, "source", "a.txt")[0]);
+
+    assert_eq!(show(p, "target", "a.txt"), "A\r\nb\r\nm\r\nc");
+    assert_eq!(show(p, "source", "a.txt"), "a\r\nb\r\nm\r\nC");
+}
+
+#[test]
+fn squash_tool_moves_a_hunk_from_a_parent_into_the_working_copy() {
+    let dir = two_hunk_repo();
+    let p = dir.path();
+    let keys = keys(p, "source", "a.txt");
     jj_ok(p, &["new", "source"]);
 
-    let out = squash_hunk_into(p, "@", &keys[0]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    squash_hunk_into(p, "@", &keys[0]);
 
     assert_eq!(
-        jj_ok(p, &["file", "show", "-r", "@", "a.txt"]),
+        show(p, "@", "a.txt"),
         numbered(&[(2, "edited 2"), (18, "edited 18")])
     );
-    assert_eq!(
-        jj_ok(p, &["file", "show", "-r", "source", "a.txt"]),
-        numbered(&[(18, "edited 18")])
-    );
+    assert_eq!(show(p, "source", "a.txt"), numbered(&[(18, "edited 18")]));
 }
 
 #[test]
 fn squash_tool_moves_only_the_selected_hunk_into_a_new_change_before_the_target() {
-    let (dir, old, new) = two_hunk_repo();
+    let dir = two_hunk_repo();
     let p = dir.path();
-    let keys = hunk_keys(&old, &new);
+    let key = &keys(p, "source", "a.txt")[0];
 
-    let out = squash_hunk_to(p, &["--insert-before", "target"], &keys[0]);
-    assert!(
-        out.status.success(),
-        "{}",
-        String::from_utf8_lossy(&out.stderr)
-    );
+    squash_hunk_to(p, &["--insert-before", "target"], "a.txt", key);
 
     let inserted = jj_ok(
         p,
@@ -238,27 +227,57 @@ fn squash_tool_moves_only_the_selected_hunk_into_a_new_change_before_the_target(
         !inserted.is_empty(),
         "no new change between base and target"
     );
-    assert_eq!(
-        jj_ok(p, &["file", "show", "-r", "target-", "a.txt"]),
-        numbered(&[(2, "edited 2")])
-    );
-    assert_eq!(
-        jj_ok(p, &["file", "show", "-r", "source", "a.txt"]),
-        numbered(&[(18, "edited 18")])
-    );
+    assert_eq!(show(p, "target-", "a.txt"), numbered(&[(2, "edited 2")]));
+    assert_eq!(show(p, "source", "a.txt"), numbered(&[(18, "edited 18")]));
 }
 
 #[test]
-fn squash_tool_fails_without_touching_the_repo_when_the_hunk_changed() {
-    let (dir, _, _) = two_hunk_repo();
+fn squash_tool_fails_when_the_file_changed_after_the_diff_was_read() {
+    let dir = two_hunk_repo();
     let p = dir.path();
-    let repo = Repo::discover(p).unwrap();
-    let heads = repo.op_heads().unwrap();
+    let key = &keys(p, "source", "a.txt")[0];
+    let hunk = prepared(p, HunkOp::Keep, "a.txt", key).unwrap();
+    let late = numbered(&[(2, "edited 2"), (10, "late"), (18, "edited 18")]);
+    std::fs::write(p.join("a.txt"), &late).unwrap();
 
-    let out = squash_hunk(p, "stale-key");
+    let args = [
+        "squash",
+        "--from",
+        "source",
+        "--into",
+        "target",
+        "--use-destination-message",
+    ];
+    let out = run_tool(p, &hunk, &args, "a.txt");
 
     assert!(!out.status.success());
-    assert_eq!(repo.op_heads().unwrap(), heads);
+    assert_eq!(show(p, "source", "a.txt"), late);
+    assert_eq!(show(p, "target", "a.txt"), numbered(&[]));
+}
+
+#[test]
+fn a_hunk_that_is_gone_is_not_prepared() {
+    let dir = two_hunk_repo();
+
+    assert!(prepared(dir.path(), HunkOp::Keep, "a.txt", "stale-key").is_err());
+}
+
+#[test]
+fn a_hunk_of_a_conflicted_file_is_reverted_and_the_conflict_stays() {
+    let dir = source_repo(&numbered(&[]), &numbered(&[(2, "edited 2"), (10, "ours")]));
+    let p = dir.path();
+    jj_ok(p, &["new", "base", "-m", "theirs"]);
+    jj_ok(p, &["bookmark", "create", "theirs"]);
+    std::fs::write(p.join("a.txt"), numbered(&[(10, "theirs")])).unwrap();
+    jj_ok(p, &["rebase", "-r", "source", "--onto", "theirs"]);
+    let keys = keys(p, "source", "a.txt");
+
+    let hunk = prepared(p, HunkOp::Revert, "a.txt", &keys[0]).unwrap();
+    assert_success(&run_tool(p, &hunk, &["diffedit", "-r", "source"], "a.txt"));
+
+    let conflicted = jj_ok(p, &["log", "--no-graph", "-r", "source", "-T", "conflict"]);
+    assert_eq!(conflicted, "true");
+    assert!(show(p, "source", "a.txt").starts_with("line 1\nline 2\n"));
 }
 
 #[test]
@@ -328,7 +347,7 @@ fn parsed_diff_rebuilds_both_sides_exactly_as_jj_stores_them() {
             jj_ok(p, &["file", "show", "-r", "@", &pair.path])
         };
         assert_eq!(
-            (&pair.old_content, &pair.content),
+            (&old_text(&pair.lines), &new_text(&pair.lines)),
             (&old, &new),
             "{}",
             pair.path
@@ -402,7 +421,7 @@ fn a_pure_rename_keeps_its_source_path_and_has_no_content_change() {
     assert_eq!(pairs[0].status, Status::Renamed);
     assert_eq!(pairs[0].path, "new.txt");
     assert_eq!(pairs[0].old_path.as_deref(), Some("old.txt"));
-    assert_eq!(pairs[0].old_content, pairs[0].content);
+    assert_eq!(old_text(&pairs[0].lines), new_text(&pairs[0].lines));
 }
 
 #[test]
@@ -465,17 +484,16 @@ fn an_empty_revset_graphs_the_currently_configured_default() {
 
 #[test]
 fn successors_follow_a_squash_but_not_an_abandon() {
-    let (dir, old, new) = two_hunk_repo();
+    let dir = two_hunk_repo();
     let p = dir.path();
     let jj = Jj::new(Repo::discover(p).unwrap());
     let source = change_id(p, "source");
     let target = change_id(p, "target");
-    let keys = hunk_keys(&old, &new);
+    let keys = keys(p, "source", "a.txt");
 
     assert!(jj.successors(&source).unwrap().is_empty());
 
-    let out = squash_hunk(p, &keys[0]);
-    assert!(out.status.success());
+    squash_hunk_into(p, "target", &keys[0]);
     assert_eq!(jj.successors(&source).unwrap(), [target]);
 
     jj_ok(p, &["abandon", "source"]);

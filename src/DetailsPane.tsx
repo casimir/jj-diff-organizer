@@ -34,6 +34,8 @@ function Details() {
   const selectedId = useSelectionStore((s) => s.selection?.change);
   const files = useDiffStore((s) => s.files);
   const detailsError = useDiffStore((s) => s.detailsError);
+  const loadedId = useDiffStore((s) => s.loadedId);
+  const loading = loadedId !== selectedId && !detailsError;
   const reviewable = useIsReviewable();
 
   return (
@@ -49,7 +51,15 @@ function Details() {
           </Panel>
           <Handle orientation="horizontal" />
           <Panel minSize="20%">
-            <DiffView key={selectedId} files={files} reviewable={reviewable} />
+            {loading ? (
+              <div className="flex h-full items-center justify-center">
+                <div className="flex animate-delayed-appear">
+                  <Spinner />
+                </div>
+              </div>
+            ) : (
+              <DiffView key={selectedId} files={files} reviewable={reviewable} />
+            )}
           </Panel>
         </Group>
       </div>

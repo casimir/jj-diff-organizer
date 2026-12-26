@@ -89,7 +89,7 @@ describe("rowHandler for review items", () => {
 
   it("keeps the hunk it squashes", () => {
     expect(outcomeOf(hunk, y, Slot.Onto, false)?.command).toMatchObject({
-      hunk: { op: "keep", path: "src/a.ts", key: "d1" },
+      hunk: { change: "x", op: "keep", path: "src/a.ts", key: "d1" },
     });
   });
 

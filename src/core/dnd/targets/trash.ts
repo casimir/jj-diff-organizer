@@ -26,7 +26,7 @@ export const trashHandler: Handler = (object, { shift }) => {
 
       const { from, path, key } = object;
       const args = ["diffedit", "-r", from.short, "--tool", HUNK_TOOL, ...keepDescendants, filesetPath(path)];
-      return onto(jj(args, { op: HunkOp.Revert, path, key }));
+      return onto(jj(args, { change: from.change_id, op: HunkOp.Revert, path, key }));
     }
   }
 };

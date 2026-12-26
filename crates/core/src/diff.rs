@@ -1,8 +1,5 @@
-use jj_diff::{DiffLine, DiffSpanStyle, SyntaxToken, build_diff_display_lines, compute_file_diff};
+use crate::hunk::{Line, LineKind, hex_sha256, hunk_keys, hunk_ranges};
 use serde::Serialize;
-use sha2::{Digest, Sha256};
-
-use crate::hunk::display_keys;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -18,8 +15,7 @@ pub struct FilePair {
     pub path: String,
     pub old_path: Option<String>,
     pub status: Status,
-    pub content: String,
-    pub old_content: String,
+    pub lines: Vec<Line>,
     pub binary: bool,
     pub blob: Option<String>,
     pub old_mode: Option<String>,
@@ -35,37 +31,27 @@ pub struct FileView {
     pub status: Status,
     pub binary: bool,
     pub generated: bool,
+    pub diff_digest: String,
     pub blocks: Vec<Block>,
 }
 
+/// A run of unchanged lines, or a hunk. `old` and `new` number the first line of each side, and
+/// lines come without their ending.
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Block {
-    Hunk { key: String, lines: Vec<LineView> },
-    Line { line: LineView },
-}
-
-#[derive(Debug, Clone, Copy, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum LineKind {
-    Context,
-    Added,
-    Removed,
-    Separator,
-}
-
-#[derive(Debug, Serialize)]
-pub struct LineView {
-    pub old: Option<u32>,
-    pub new: Option<u32>,
-    pub kind: LineKind,
-    pub spans: Vec<SpanView>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct SpanView {
-    pub text: String,
-    pub token: &'static str,
+    Hunk {
+        key: String,
+        old: u32,
+        new: u32,
+        removed: Vec<String>,
+        added: Vec<String>,
+    },
+    Context {
+        old: u32,
+        new: u32,
+        lines: Vec<String>,
+    },
 }
 
 /// Parses `jj diff --git --context <huge>` output: one hunk per file holding both sides.
@@ -98,40 +84,31 @@ fn parse_section(section: &[u8]) -> FilePair {
         path,
         old_path: None,
         status: Status::Modified,
-        content: String::new(),
-        old_content: String::new(),
+        lines: Vec::new(),
         binary: std::str::from_utf8(section).is_err(),
         blob: None,
         old_mode: None,
         mode: None,
     };
     let mut in_hunk = false;
-    let mut last = ' ';
     for line in lines {
         if in_hunk {
-            let body = line.get(1..).unwrap_or_default();
-            match line.chars().next() {
-                Some(c @ (' ' | '-' | '+')) => {
-                    last = c;
-                    if c != '+' {
-                        pair.old_content.push_str(body);
-                        pair.old_content.push('\n');
-                    }
-                    if c != '-' {
-                        pair.content.push_str(body);
-                        pair.content.push('\n');
-                    }
-                }
+            let kind = match line.chars().next() {
+                Some(' ') => LineKind::Context,
+                Some('-') => LineKind::Removed,
+                Some('+') => LineKind::Added,
                 Some('\\') => {
-                    if last != '+' {
-                        pair.old_content.pop();
+                    if let Some(last) = pair.lines.last_mut() {
+                        last.text.pop();
                     }
-                    if last != '-' {
-                        pair.content.pop();
-                    }
+                    continue;
                 }
-                _ => {}
-            }
+                _ => continue,
+            };
+            pair.lines.push(Line {
+                kind,
+                text: format!("{}\n", &line[1..]),
+            });
         } else if line.starts_with("@@") {
             in_hunk = true;
         } else if let Some(mode) = line.strip_prefix("old mode ") {
@@ -163,29 +140,16 @@ fn parse_section(section: &[u8]) -> FilePair {
         }
     }
     if pair.binary {
-        pair.old_content.clear();
-        pair.content.clear();
+        pair.lines.clear();
     }
+    // A copy is shown as fully added.
     if pair.status == Status::Added {
-        pair.old_content.clear();
+        pair.lines.retain(|l| l.kind != LineKind::Removed);
+        for line in &mut pair.lines {
+            line.kind = LineKind::Added;
+        }
     }
     pair
-}
-
-fn token_name(token: SyntaxToken) -> &'static str {
-    match token {
-        SyntaxToken::Plain => "plain",
-        SyntaxToken::Keyword => "keyword",
-        SyntaxToken::StringLit => "stringlit",
-        SyntaxToken::Comment => "comment",
-        SyntaxToken::Number => "number",
-        SyntaxToken::Type => "type",
-        SyntaxToken::Function => "function",
-        SyntaxToken::Variable => "variable",
-        SyntaxToken::Operator => "operator",
-        SyntaxToken::Punctuation => "punctuation",
-        SyntaxToken::Attribute => "attribute",
-    }
 }
 
 /// Returns the key of the only hunk of a file whose change has no content lines: a digest of
@@ -203,56 +167,31 @@ fn metadata_key(pair: &FilePair) -> String {
         pair.old_mode.as_deref().unwrap_or_default(),
         pair.mode.as_deref().unwrap_or_default(),
     ];
-    Sha256::digest(fields.join("\0"))
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    hex_sha256(fields.join("\0"))
+}
+
+fn diff_digest(lines: &[Line]) -> String {
+    let mut encoded = Vec::new();
+    for line in lines {
+        encoded.push(match line.kind {
+            LineKind::Context => b' ',
+            LineKind::Added => b'+',
+            LineKind::Removed => b'-',
+        });
+        encoded.extend((line.text.len() as u64).to_le_bytes());
+        encoded.extend(line.text.as_bytes());
+    }
+    hex_sha256(encoded)
 }
 
 pub fn file_view(pair: FilePair, generated: bool) -> FileView {
-    if pair.binary {
-        return FileView {
-            path: pair.path,
-            old_path: pair.old_path,
-            old_mode: pair.old_mode,
-            mode: pair.mode,
-            status: pair.status,
-            binary: true,
-            generated,
-            blocks: pair
-                .blob
-                .into_iter()
-                .map(|key| Block::Hunk {
-                    key,
-                    lines: Vec::new(),
-                })
-                .collect(),
-        };
-    }
-
-    let diff = compute_file_diff(&pair.path, &pair.old_content, &pair.content, false);
-    let display_lines = build_diff_display_lines(&diff.lines);
-    let mut keys = display_keys(&pair.old_content, &pair.content).into_iter();
-    let mut blocks: Vec<Block> = Vec::new();
-    for display_line in &display_lines {
-        let line = line_view(display_line);
-        if !display_line.is_changed() {
-            blocks.push(Block::Line { line });
-        } else if let Some(Block::Hunk { lines, .. }) = blocks.last_mut() {
-            lines.push(line);
-        } else {
-            let key = keys.next().expect("every displayed hunk has a key");
-            blocks.push(Block::Hunk {
-                key,
-                lines: vec![line],
-            });
-        }
-    }
-    if !blocks.iter().any(|b| matches!(b, Block::Hunk { .. })) {
-        blocks.push(Block::Hunk {
-            key: metadata_key(&pair),
-            lines: Vec::new(),
-        });
+    let mut blocks = if pair.binary {
+        pair.blob.clone().map(empty_hunk).into_iter().collect()
+    } else {
+        blocks(&pair.lines)
+    };
+    if !pair.binary && !blocks.iter().any(|b| matches!(b, Block::Hunk { .. })) {
+        blocks.push(empty_hunk(metadata_key(&pair)));
     }
 
     FileView {
@@ -261,80 +200,107 @@ pub fn file_view(pair: FilePair, generated: bool) -> FileView {
         old_mode: pair.old_mode,
         mode: pair.mode,
         status: pair.status,
-        binary: false,
+        binary: pair.binary,
         generated,
+        diff_digest: diff_digest(&pair.lines),
         blocks,
     }
 }
 
-fn line_view(line: &DiffLine) -> LineView {
-    LineView {
-        old: line.old_line_no,
-        new: line.new_line_no,
-        kind: match line.style {
-            DiffSpanStyle::Added => LineKind::Added,
-            DiffSpanStyle::Removed => LineKind::Removed,
-            DiffSpanStyle::Separator => LineKind::Separator,
-            DiffSpanStyle::Context | DiffSpanStyle::Unchanged => LineKind::Context,
-        },
-        spans: line
-            .spans
-            .iter()
-            .map(|s| SpanView {
-                text: s.text.clone(),
-                token: token_name(s.token),
-            })
-            .collect(),
+fn empty_hunk(key: String) -> Block {
+    Block::Hunk {
+        key,
+        old: 1,
+        new: 1,
+        removed: Vec::new(),
+        added: Vec::new(),
     }
+}
+
+fn blocks(lines: &[Line]) -> Vec<Block> {
+    let mut blocks = Vec::new();
+    let (mut old, mut new) = (1, 1);
+    let mut done = 0;
+    for (range, key) in hunk_ranges(lines).into_iter().zip(hunk_keys(lines)) {
+        let before = texts(&lines[done..range.start], LineKind::Context);
+        if !before.is_empty() {
+            let count = before.len() as u32;
+            blocks.push(Block::Context {
+                old,
+                new,
+                lines: before,
+            });
+            old += count;
+            new += count;
+        }
+
+        done = range.end;
+        let removed = texts(&lines[range.clone()], LineKind::Removed);
+        let added = texts(&lines[range], LineKind::Added);
+        let (removed_count, added_count) = (removed.len() as u32, added.len() as u32);
+        blocks.push(Block::Hunk {
+            key,
+            old,
+            new,
+            removed,
+            added,
+        });
+        old += removed_count;
+        new += added_count;
+    }
+
+    let rest = texts(&lines[done..], LineKind::Context);
+    if !rest.is_empty() {
+        blocks.push(Block::Context {
+            old,
+            new,
+            lines: rest,
+        });
+    }
+    blocks
+}
+
+fn texts(lines: &[Line], kind: LineKind) -> Vec<String> {
+    lines
+        .iter()
+        .filter(|l| l.kind == kind)
+        .map(|l| {
+            let text = l.text.strip_suffix('\n').unwrap_or(&l.text);
+            text.strip_suffix('\r').unwrap_or(text).to_owned()
+        })
+        .collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hunk::hunk_keys;
-
-    fn numbered(edits: &[(usize, &str)]) -> String {
-        (1..=30)
-            .map(|n| match edits.iter().find(|(i, _)| *i == n) {
-                Some((_, text)) => format!("{text}\n"),
-                None => format!("line {n}\n"),
-            })
-            .collect()
-    }
+    use crate::hunk::{new_text, old_text};
 
     #[test]
-    fn displayed_hunks_carry_the_keys_that_marks_and_moves_use() {
-        let old = numbered(&[]);
-        let new = numbered(&[
-            (2, "edited 2"),
-            (3, "edited 3"),
-            (15, "edited 15"),
-            (29, "edited 29"),
-        ]);
-        let expected = hunk_keys(&old, &new);
-        let pair = FilePair {
-            path: "a.txt".into(),
-            old_path: None,
-            status: Status::Modified,
-            content: new,
-            old_content: old,
-            binary: false,
-            blob: None,
-            old_mode: None,
-            mode: None,
-        };
+    fn blocks_number_their_lines_and_drop_line_endings() {
+        let git = b"diff --git a/a b/a\n@@ -1,4 +1,5 @@\n a\r\n-b\n+B\n+C\n d\n-e\n\\ No newline at end of file\n+E\n";
 
-        let view = file_view(pair, false);
+        let view = file_view(parse_git_diff(git).remove(0), false);
 
-        let keys: Vec<&str> = view
+        let shape: Vec<(u32, u32, usize, usize)> = view
             .blocks
             .iter()
-            .filter_map(|b| match b {
-                Block::Hunk { key, .. } => Some(key.as_str()),
-                Block::Line { .. } => None,
+            .map(|b| match b {
+                Block::Context { old, new, lines } => (*old, *new, lines.len(), lines.len()),
+                Block::Hunk {
+                    old,
+                    new,
+                    removed,
+                    added,
+                    ..
+                } => (*old, *new, removed.len(), added.len()),
             })
             .collect();
-        assert_eq!(keys, expected);
+        assert_eq!(
+            shape,
+            [(1, 1, 1, 1), (2, 2, 1, 2), (3, 4, 1, 1), (4, 5, 1, 1)]
+        );
+        assert!(matches!(&view.blocks[0], Block::Context { lines, .. } if lines == &["a"]));
     }
 
     fn only_hunk_key(git: &[u8]) -> String {
@@ -342,8 +308,15 @@ mod tests {
         assert_eq!(pairs.len(), 1);
         let view = file_view(pairs.into_iter().next().unwrap(), false);
         match &view.blocks[..] {
-            [Block::Hunk { key, lines }] => {
-                assert!(lines.is_empty());
+            [
+                Block::Hunk {
+                    key,
+                    removed,
+                    added,
+                    ..
+                },
+            ] => {
+                assert!(removed.is_empty() && added.is_empty());
                 key.clone()
             }
             blocks => panic!("expected one hunk without lines, got {blocks:?}"),
@@ -363,6 +336,19 @@ mod tests {
         for (i, key) in keys.iter().enumerate() {
             assert!(keys[i + 1..].iter().all(|other| other != key));
         }
+    }
+
+    #[test]
+    fn the_digest_identifies_the_lines() {
+        let digest = |body: &str| {
+            let git = format!("diff --git a/a b/a\n@@ -1,6 +1,6 @@\n{body}");
+            file_view(parse_git_diff(git.as_bytes()).remove(0), false).diff_digest
+        };
+        let body = " a\n b\n c\n d\n e\n-f\n+F\n";
+
+        assert_eq!(digest(body), digest(body));
+        assert_ne!(digest(body), digest(&body.replace(" a\n", " A\n")));
+        assert_ne!(digest(body), digest(&body.replace(" a\n", "+a\n")));
     }
 
     #[test]
@@ -386,7 +372,7 @@ mod tests {
         assert_eq!(pair.path, "copy.txt");
         assert_eq!(pair.old_path.as_deref(), Some("src.txt"));
         assert_eq!(pair.status, Status::Added);
-        assert_eq!(pair.old_content, "");
-        assert_eq!(pair.content, "a\nb\nc\n");
+        assert_eq!(old_text(&pair.lines), "");
+        assert_eq!(new_text(&pair.lines), "a\nb\nc\n");
     }
 }
