@@ -7,8 +7,10 @@ use std::time::Duration;
 
 use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use notify::RecursiveMode;
-use notify_debouncer_mini::{DebouncedEvent, Debouncer, new_debouncer};
+use notify::{EventKind, RecursiveMode};
+use notify_debouncer_full::{
+    DebounceEventResult, DebouncedEvent, Debouncer, RecommendedCache, new_debouncer,
+};
 
 use crate::repo::{Repo, store_git_dir};
 use crate::review::change_id_of;
@@ -19,6 +21,7 @@ const WORKSPACE_DEBOUNCE: Duration = Duration::from_millis(300);
 const REVIEW_DEBOUNCE: Duration = Duration::from_millis(100);
 
 type Callback = Arc<dyn Fn(Vec<String>) + Send + Sync>;
+type FsDebouncer = Debouncer<notify::RecommendedWatcher, RecommendedCache>;
 
 /// Reports every change of the operation heads, whatever wrote it.
 pub struct OpWatch {
@@ -27,7 +30,7 @@ pub struct OpWatch {
     on_change: Callback,
     stop: Option<Sender<()>>,
     timer: Option<JoinHandle<()>>,
-    _debouncer: Debouncer<notify::RecommendedWatcher>,
+    _debouncer: FsDebouncer,
 }
 
 impl OpWatch {
@@ -104,7 +107,7 @@ fn check_heads(repo: &Repo, last: &Mutex<Vec<String>>, on_change: &Callback) {
 
 /// Reports edits to working copy files; the app only keeps one while its window is focused.
 pub struct WorkspaceWatch {
-    _debouncer: Debouncer<notify::RecommendedWatcher>,
+    _debouncer: FsDebouncer,
 }
 
 impl WorkspaceWatch {
@@ -121,7 +124,11 @@ impl WorkspaceWatch {
             &repo.root,
             RecursiveMode::Recursive,
             move |events| {
-                if events.iter().any(|e| !is_ignored(&root, &base, &e.path)) {
+                if events
+                    .iter()
+                    .flat_map(|e| &e.paths)
+                    .any(|path| !is_ignored(&root, &base, path))
+                {
                     on_change();
                 }
             },
@@ -134,7 +141,7 @@ impl WorkspaceWatch {
 
 /// Reports the change ids whose marks file was written or removed, by this app or by a sync tool.
 pub struct ReviewWatch {
-    _debouncer: Debouncer<notify::RecommendedWatcher>,
+    _debouncer: FsDebouncer,
 }
 
 impl ReviewWatch {
@@ -149,7 +156,8 @@ impl ReviewWatch {
             move |events| {
                 let ids: BTreeSet<String> = events
                     .iter()
-                    .filter_map(|e| change_id_of(&e.path))
+                    .flat_map(|e| &e.paths)
+                    .filter_map(|path| change_id_of(path))
                     .collect();
                 if !ids.is_empty() {
                     on_change(ids.into_iter().collect());
@@ -167,19 +175,21 @@ fn watch(
     path: &Path,
     mode: RecursiveMode,
     on_events: impl Fn(Vec<DebouncedEvent>) + Send + 'static,
-) -> Result<Debouncer<notify::RecommendedWatcher>, String> {
-    let mut debouncer = new_debouncer(
-        timeout,
-        move |res: Result<Vec<DebouncedEvent>, _>| match res {
-            Ok(events) => on_events(events),
-            Err(e) => eprintln!("watch: {e}"),
-        },
-    )
+) -> Result<FsDebouncer, String> {
+    let mut debouncer = new_debouncer(timeout, None, move |res: DebounceEventResult| match res {
+        Ok(events) => {
+            let changes: Vec<_> = events
+                .into_iter()
+                .filter(|e| !matches!(e.kind, EventKind::Access(_)))
+                .collect();
+            if !changes.is_empty() {
+                on_events(changes);
+            }
+        }
+        Err(errors) => errors.iter().for_each(|e| eprintln!("watch: {e}")),
+    })
     .map_err(|e| e.to_string())?;
-    debouncer
-        .watcher()
-        .watch(path, mode)
-        .map_err(|e| e.to_string())?;
+    debouncer.watch(path, mode).map_err(|e| e.to_string())?;
     Ok(debouncer)
 }
 
