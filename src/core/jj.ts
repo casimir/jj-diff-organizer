@@ -1,4 +1,23 @@
+import { errorMessage } from "@/error";
+
 export const HUNK_TOOL = "jjdo-hunk";
+
+/** No-op config key used to mark commands run from the GUI. */
+export const GUI_MARKER = "jjdo.gui=true";
+
+/** Flags of a read that snapshots the working copy. By design it doesn't work with a divergent @. */
+export const SNAPSHOT_FLAGS = ["--color=never", "--no-pager", "--at-op=@"];
+
+/** Flags of a read that doesn't snapshot the working copy. */
+export const READ_FLAGS = [...SNAPSHOT_FLAGS, "--ignore-working-copy"];
+
+export function parseJsonLine<T>(line: string): T {
+  try {
+    return JSON.parse(line) as T;
+  } catch (e) {
+    throw new Error(`bad jj output: ${errorMessage(e)}: ${line}`);
+  }
+}
 
 const SAFE_PATH = /^[A-Za-z0-9_./-]+$/;
 

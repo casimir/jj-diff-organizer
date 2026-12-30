@@ -2,13 +2,11 @@ import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { load } from "@tauri-apps/plugin-store";
 
-import type { Change, Entry, FileView, HunkRef, Marks, RepoInfo, Run, Settings } from "@/types";
+import type { FileView, HunkRef, Marks, RepoInfo, Run, Settings, WatchFailure } from "@/types";
 
 export const startDir = () => invoke<string | null>("start_dir");
 export const currentRepo = () => invoke<RepoInfo | null>("current_repo");
 export const openRepo = (path: string) => invoke<RepoInfo>("open_repo", { path });
-export const graph = (revset: string, snapshot: boolean) => invoke<Change[]>("graph", { revset, snapshot });
-export const successors = (changeId: string) => invoke<string[]>("successors", { changeId });
 export const show = (changeId: string) => invoke<FileView[]>("show", { changeId });
 export const marks = (changeId: string) => invoke<Marks>("marks", { changeId });
 export const reviewSetHunk = (changeId: string, path: string, key: string, reviewed: boolean, shownKeys: string[]) =>
@@ -17,7 +15,7 @@ export const reviewSetFile = (changeId: string, path: string, reviewed: boolean,
   invoke<void>("review_set_file", { changeId, path, reviewed, shownKeys });
 export const reviewSetGroup = (changeId: string, reviewed: boolean, files: { path: string; shownKeys: string[] }[]) =>
   invoke<void>("review_set_group", { changeId, reviewed, files });
-export const history = () => invoke<Entry[]>("history");
+export const watchFailure = () => invoke<WatchFailure | null>("watch_failure");
 export const runJj = (args: string[], hunk?: HunkRef) => invoke<Run>("run_jj", { args, hunk });
 
 export const onRepoChanged = (handler: () => void) => getCurrentWebviewWindow().listen("repo-changed", handler);

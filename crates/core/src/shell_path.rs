@@ -1,5 +1,6 @@
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::os::unix::ffi::OsStringExt;
+use std::path::Path;
 use std::process::Command;
 use std::sync::OnceLock;
 
@@ -9,6 +10,28 @@ pub(crate) fn jj_command() -> Command {
 
 pub(crate) fn git_command() -> Command {
     command("git")
+}
+
+/// Runs a program, found through the login shell's `PATH`, and returns its output.
+///
+/// # Errors
+///
+/// Returns the program's error output when it fails, or why it cannot start.
+pub fn run_command(
+    program: &str,
+    args: impl IntoIterator<Item = impl AsRef<OsStr>>,
+    dir: &Path,
+) -> Result<Vec<u8>, String> {
+    let out = command(program)
+        .args(args)
+        .current_dir(dir)
+        .output()
+        .map_err(|e| format!("cannot run {program}: {e}"))?;
+    if out.status.success() {
+        Ok(out.stdout)
+    } else {
+        Err(String::from_utf8_lossy(&out.stderr).trim().to_owned())
+    }
 }
 
 fn command(program: &str) -> Command {

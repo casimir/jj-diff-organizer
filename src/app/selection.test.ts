@@ -1,14 +1,20 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
-import { change, file } from "@/fixtures";
-import type { FileView, Marks } from "@/types";
+import { successorsCommand } from "@/core/graph";
+import { change, file, logOf } from "@/fixtures";
+import { runCommand } from "@/system/process";
+import type { Change, FileView, Marks } from "@/types";
 
 import { useDiffStore } from "./diff";
 import { useGraphStore } from "./graph";
 import { useSelectionStore } from "./selection";
 
 vi.mock("@/api");
+vi.mock("@/system/process");
+
+const graph = vi.fn<() => Promise<Change[]>>();
+const successors = vi.fn<() => Promise<string[]>>();
 
 const selection = () => useSelectionStore.getState();
 const leaf = () => selection().selection?.file;
@@ -22,6 +28,9 @@ const open = async (changeId: string, files: FileView[], marks: Marks = {}) => {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.mocked(runCommand).mockImplementation(async ({ args }) =>
+    args.includes("evolog") ? (await successors()).join("\n") : logOf(await graph()),
+  );
   useSelectionStore.setState({ selection: null, remembered: {}, reveal: null, following: false });
   useDiffStore.getState().load(null);
   useGraphStore.setState({ revset: "all()", changes: [change("x"), change("y")], error: null });
@@ -50,19 +59,19 @@ describe("when the selected change left the graph", () => {
   beforeEach(() => open("x", [file("a.txt", ["a1"])]));
 
   it("follows the single successor", async () => {
-    vi.mocked(api.graph).mockResolvedValue([change("y")]);
-    vi.mocked(api.successors).mockResolvedValue(["y"]);
+    graph.mockResolvedValue([change("y")]);
+    successors.mockResolvedValue(["y"]);
 
     await useGraphStore.getState().refresh();
 
     await vi.waitFor(() => expect(selection().selection?.change).toBe("y"));
-    expect(api.successors).toHaveBeenCalledWith("x");
+    expect(runCommand).toHaveBeenCalledWith(expect.objectContaining({ args: successorsCommand("x").args }));
     expect(selection().following).toBe(false);
   });
 
   it.each([[[]], [["y", "z"]]])("selects nothing without an error when successors are %j", async (ids) => {
-    vi.mocked(api.graph).mockResolvedValue([change("y"), change("z")]);
-    vi.mocked(api.successors).mockResolvedValue(ids);
+    graph.mockResolvedValue([change("y"), change("z")]);
+    successors.mockResolvedValue(ids);
 
     await useGraphStore.getState().refresh();
 
@@ -72,8 +81,8 @@ describe("when the selected change left the graph", () => {
   });
 
   it("follows the only successor the graph shows", async () => {
-    vi.mocked(api.graph).mockResolvedValue([change("y")]);
-    vi.mocked(api.successors).mockResolvedValue(["hidden", "y"]);
+    graph.mockResolvedValue([change("y")]);
+    successors.mockResolvedValue(["hidden", "y"]);
 
     await useGraphStore.getState().refresh();
 
@@ -81,8 +90,8 @@ describe("when the selected change left the graph", () => {
   });
 
   it("does not select a successor the graph hides", async () => {
-    vi.mocked(api.graph).mockResolvedValue([change("y")]);
-    vi.mocked(api.successors).mockResolvedValue(["hidden"]);
+    graph.mockResolvedValue([change("y")]);
+    successors.mockResolvedValue(["hidden"]);
 
     await useGraphStore.getState().refresh();
 
@@ -93,8 +102,8 @@ describe("when the selected change left the graph", () => {
   it("is following until the change comes back, and then ignores the late answer", async () => {
     let answer = (_ids: string[]) => {};
     const search = new Promise<string[]>((resolve) => (answer = resolve));
-    vi.mocked(api.successors).mockReturnValue(search);
-    vi.mocked(api.graph).mockResolvedValueOnce([change("y")]).mockResolvedValue([change("x"), change("y")]);
+    successors.mockReturnValue(search);
+    graph.mockResolvedValueOnce([change("y")]).mockResolvedValue([change("x"), change("y")]);
 
     await useGraphStore.getState().refresh();
     expect(selection().following).toBe(true);
@@ -108,8 +117,8 @@ describe("when the selected change left the graph", () => {
   });
 
   it("selects nothing and reports it when the successor query fails", async () => {
-    vi.mocked(api.graph).mockResolvedValue([change("y")]);
-    vi.mocked(api.successors).mockRejectedValue(new Error("jj broke"));
+    graph.mockResolvedValue([change("y")]);
+    successors.mockRejectedValue(new Error("jj broke"));
 
     await useGraphStore.getState().refresh();
 
@@ -118,11 +127,11 @@ describe("when the selected change left the graph", () => {
   });
 
   it("keeps the selection while the change is still in the graph", async () => {
-    vi.mocked(api.graph).mockResolvedValue([change("x")]);
+    graph.mockResolvedValue([change("x")]);
 
     await useGraphStore.getState().refresh();
 
-    expect(api.successors).not.toHaveBeenCalled();
+    expect(successors).not.toHaveBeenCalled();
     expect(selection().selection?.change).toBe("x");
   });
 });

@@ -1,25 +1,32 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as api from "@/api";
+import { runCommand } from "@/system/process";
 
 import { requestRefresh } from "./sync";
 
 vi.mock("@/api");
+vi.mock("@/system/process");
 
-const snapshots = () => vi.mocked(api.graph).mock.calls.map(([, snapshot]) => snapshot);
+/** Whether each graph read recorded the working copy. */
+const snapshots = () =>
+  vi
+    .mocked(runCommand)
+    .mock.calls.filter(([{ args }]) => !args.includes("op"))
+    .map(([{ args }]) => !args.includes("--ignore-working-copy"));
 
 /** Starts a read refresh whose graph read stays in flight until `finish` is called. */
 const startRead = () => {
   let finish = () => {};
-  vi.mocked(api.graph).mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve([]))));
+  vi.mocked(runCommand).mockReturnValueOnce(new Promise((resolve) => (finish = () => resolve(""))));
   const done = requestRefresh("read");
   return { finish, done };
 };
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.mocked(api.graph).mockResolvedValue([]);
-  vi.mocked(api.history).mockResolvedValue([]);
+  vi.mocked(runCommand).mockResolvedValue("");
+  vi.mocked(api.watchFailure).mockResolvedValue(null);
 });
 
 describe("requests made during a refresh", () => {

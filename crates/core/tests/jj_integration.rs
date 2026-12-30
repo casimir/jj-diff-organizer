@@ -425,83 +425,7 @@ fn a_pure_rename_keeps_its_source_path_and_has_no_content_change() {
 }
 
 #[test]
-fn a_tag_is_unsynced_once_it_moves_away_from_its_pushed_target() {
-    let dir = init_repo();
-    let p = dir.path();
-    let remote = tempfile::tempdir().unwrap();
-    jj_ok(remote.path(), &["git", "init", "."]);
-    let url = remote.path().to_str().unwrap();
-    jj_ok(p, &["git", "remote", "add", "origin", url]);
-    jj_ok(p, &["describe", "-m", "first"]);
-    jj_ok(p, &["tag", "set", "v1", "-r", "@"]);
-    jj_ok(p, &["git", "push", "--remote", "origin", "--tag", "v1"]);
-    let jj = Jj::new(Repo::discover(p).unwrap());
-    let tagged = || jj.graph("tags()", false).unwrap().remove(0);
-
-    let pushed = tagged();
-    assert_eq!(pushed.tags, ["v1"]);
-    assert!(pushed.unsynced_tags.is_empty());
-
-    jj_ok(p, &["new", "-m", "second"]);
-    jj_ok(p, &["tag", "set", "v1", "-r", "@", "--allow-move"]);
-    assert_eq!(tagged().unsynced_tags, ["v1"]);
-}
-
-#[test]
-fn op_log_reads_every_op_including_the_root_at_epoch_zero() {
-    let dir = init_repo();
-    let jj = Jj::new(Repo::discover(dir.path()).unwrap());
-
-    let ops = jj.op_log(100).unwrap();
-
-    let root = ops.last().unwrap();
-    assert_eq!(root.start_ms, 0);
-    assert!(ops[0].start_ms > 0);
-}
-
-fn change_id(dir: &Path, rev: &str) -> String {
-    jj_ok(dir, &["log", "--no-graph", "-r", rev, "-T", "change_id"])
-}
-
-#[test]
-fn an_empty_revset_graphs_the_currently_configured_default() {
-    let dir = init_repo();
-    let p = dir.path();
-    jj_ok(p, &["describe", "-m", "first"]);
-    jj_ok(p, &["new", "-m", "second"]);
-    let jj = Jj::new(Repo::discover(p).unwrap());
-    let shown = || -> Vec<String> {
-        let changes = jj.graph("", false).unwrap();
-        changes.into_iter().map(|c| c.desc).collect()
-    };
-
-    jj_ok(p, &["config", "set", "--repo", "revsets.log", "@"]);
-    assert_eq!(shown(), ["second"]);
-
-    jj_ok(p, &["config", "set", "--repo", "revsets.log", "@-"]);
-    assert_eq!(shown(), ["first"]);
-}
-
-#[test]
-fn successors_follow_a_squash_but_not_an_abandon() {
-    let dir = two_hunk_repo();
-    let p = dir.path();
-    let jj = Jj::new(Repo::discover(p).unwrap());
-    let source = change_id(p, "source");
-    let target = change_id(p, "target");
-    let keys = keys(p, "source", "a.txt");
-
-    assert!(jj.successors(&source).unwrap().is_empty());
-
-    squash_hunk_into(p, "target", &keys[0]);
-    assert_eq!(jj.successors(&source).unwrap(), [target]);
-
-    jj_ok(p, &["abandon", "source"]);
-    assert!(jj.successors(&change_id(p, "target")).unwrap().is_empty());
-}
-
-#[test]
-fn divergent_commits_get_the_cli_ids_that_resolve_to_each_of_them() {
+fn a_divergent_change_id_with_its_offset_resolves_to_one_commit() {
     let dir = init_repo();
     let p = dir.path();
     let jj = Jj::new(Repo::discover(p).unwrap());
@@ -509,56 +433,14 @@ fn divergent_commits_get_the_cli_ids_that_resolve_to_each_of_them() {
     jj_ok(p, &["describe", "-m", "one"]);
     jj_ok(p, &["--at-op", &before, "describe", "-m", "two"]);
     // The concurrent op heads are only merged by the next regular command; reads pin `--at-op=@`.
-    jj_ok(p, &["log", "--no-graph", "-T", ""]);
+    let template =
+        r#"if(divergent, change_id ++ "/" ++ change_offset ++ " " ++ commit_id ++ "\n")"#;
+    let listed = jj_ok(p, &["log", "--no-graph", "-r", "all()", "-T", template]);
 
-    let divergent: Vec<_> = jj
-        .graph("all()", false)
-        .unwrap()
-        .into_iter()
-        .filter(|c| c.divergent)
-        .collect();
+    let divergent: Vec<_> = listed.lines().filter_map(|l| l.split_once(' ')).collect();
 
     assert_eq!(divergent.len(), 2);
-    assert_ne!(divergent[0].change_id, divergent[1].change_id);
-    for change in &divergent {
-        assert!(change.change_id.contains('/'));
-        assert_eq!(
-            jj.diff(&change.change_id).unwrap().commit_id,
-            change.commit_id
-        );
+    for (change_id, commit_id) in divergent {
+        assert_eq!(jj.diff(change_id).unwrap().commit_id, commit_id);
     }
-}
-
-#[test]
-fn only_a_snapshotting_graph_read_records_the_working_copy() {
-    let dir = init_repo();
-    let p = dir.path();
-    let jj = Jj::new(Repo::discover(p).unwrap());
-    std::fs::write(p.join("a.txt"), "a\n").unwrap();
-    let working_copy = |snapshot| jj.graph("@", snapshot).unwrap().remove(0);
-
-    assert!(working_copy(false).empty);
-    assert!(!working_copy(true).empty);
-}
-
-#[test]
-fn a_snapshotting_graph_read_does_not_merge_divergent_operations() {
-    let dir = init_repo();
-    let p = dir.path();
-    let jj = Jj::new(Repo::discover(p).unwrap());
-    let before = jj_ok(p, &["op", "log", "--no-graph", "-n1", "-T", "id.short()"]);
-    jj_ok(p, &["describe", "-m", "one"]);
-    jj_ok(p, &["--at-op", &before, "describe", "-m", "two"]);
-    let heads = jj.repo().op_heads().unwrap();
-
-    assert!(jj.graph("all()", true).is_err());
-    assert_eq!(jj.repo().op_heads().unwrap(), heads);
-}
-
-#[test]
-fn successors_reject_an_id_that_would_break_out_of_the_template() {
-    let dir = init_repo();
-    let jj = Jj::new(Repo::discover(dir.path()).unwrap());
-
-    assert!(jj.successors("x\") ++ \"").is_err());
 }

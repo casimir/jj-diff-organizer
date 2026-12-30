@@ -1,8 +1,7 @@
 import { create } from "zustand";
 
-import * as api from "@/api";
 import { useDiffStore } from "@/app/diff";
-import { bareChangeId, isReviewable, takesReview, useGraphStore } from "@/app/graph";
+import { bareChangeId, isReviewable, successors, takesReview, useGraphStore } from "@/app/graph";
 import { HunkState, needsReview } from "@/core/hunks";
 import {
   collapsedIn,
@@ -217,7 +216,7 @@ async function followVanished(changeId: string, seq: number) {
   let successor: string | undefined;
   let error: string | null = null;
   try {
-    const ids = await api.successors(bare);
+    const ids = await successors(bare);
     const { changes } = useGraphStore.getState();
     const shown = ids.filter((id) => changes.some((c) => c.change_id === id));
     if (shown.length === 1) successor = shown[0];

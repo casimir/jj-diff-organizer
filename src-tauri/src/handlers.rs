@@ -4,18 +4,16 @@ use std::sync::Arc;
 
 use jjdo_core::diff::{FileView, file_view};
 use jjdo_core::generated::generated_paths;
-use jjdo_core::history::Entry;
 use jjdo_core::hunk_tool::{HunkRef, PreparedHunk, prepare};
-use jjdo_core::jj::{Change, Run};
+use jjdo_core::jj::Run;
 use jjdo_core::pty::Pty;
 use jjdo_core::review::{FileKeys, FileMarks};
+use jjdo_core::shell_path;
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, State, WebviewWindow};
 
-use crate::sessions::{RepoInfo, Session, Sessions, notify_changed, repo_info};
+use crate::sessions::{RepoInfo, Session, Sessions, WatchFailure, notify_changed, repo_info};
 use crate::windows::{Attached, MAIN_WINDOW, attach};
-
-const OP_LOG_LIMIT: usize = 200;
 
 fn session_for(sessions: &Sessions, window: &WebviewWindow) -> Result<Arc<Session>, String> {
     sessions
@@ -63,25 +61,6 @@ pub fn open_repo(
 }
 
 #[tauri::command(async)]
-pub fn graph(
-    window: WebviewWindow,
-    sessions: State<'_, Sessions>,
-    revset: String,
-    snapshot: bool,
-) -> Result<Vec<Change>, String> {
-    session_for(&sessions, &window)?.jj.graph(&revset, snapshot)
-}
-
-#[tauri::command(async)]
-pub fn successors(
-    window: WebviewWindow,
-    sessions: State<'_, Sessions>,
-    change_id: String,
-) -> Result<Vec<String>, String> {
-    session_for(&sessions, &window)?.jj.successors(&change_id)
-}
-
-#[tauri::command(async)]
 pub fn show(
     window: WebviewWindow,
     sessions: State<'_, Sessions>,
@@ -102,10 +81,27 @@ pub fn show(
 }
 
 #[tauri::command(async)]
-pub fn history(window: WebviewWindow, sessions: State<'_, Sessions>) -> Result<Vec<Entry>, String> {
+pub fn run_command(
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+    program: String,
+    args: Vec<String>,
+) -> Result<String, String> {
     let session = session_for(&sessions, &window)?;
-    let ops = session.jj.op_log(OP_LOG_LIMIT)?;
-    Ok(session.history.lock().unwrap().entries(&ops))
+    let out = shell_path::run_command(&program, args, &session.jj.repo().root)?;
+    Ok(String::from_utf8_lossy(&out).into_owned())
+}
+
+#[tauri::command]
+pub fn watch_failure(
+    window: WebviewWindow,
+    sessions: State<'_, Sessions>,
+) -> Result<Option<WatchFailure>, String> {
+    Ok(session_for(&sessions, &window)?
+        .watch_failure
+        .lock()
+        .unwrap()
+        .clone())
 }
 
 #[tauri::command]
@@ -187,7 +183,6 @@ pub fn run_jj(
     };
     let config = prepared.as_ref().map_or(&[][..], PreparedHunk::config);
     let run = session.jj.run(sessions.next_run_id(), &args, config);
-    session.record_if_failed(&run);
     notify_changed(&handle, window.label(), run.op_after.clone());
     Ok(run)
 }

@@ -8,7 +8,7 @@ export async function execute({ args, hunk }: JjCommand): Promise<void> {
   try {
     const run = await useRunStore.getState().run(args, hunk);
     if (run.exit_code !== 0) {
-      useHistoryStore.getState().select(`failure-${run.id}`);
+      useHistoryStore.getState().showFailure(run);
     }
   } catch (e) {
     useGraphStore.setState({ error: errorMessage(e) });

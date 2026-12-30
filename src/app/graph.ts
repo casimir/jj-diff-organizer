@@ -1,7 +1,8 @@
 import { create } from "zustand";
 
-import * as api from "@/api";
+import { graphCommand, successorsCommand } from "@/core/graph";
 import { errorMessage } from "@/error";
+import { runCommand } from "@/system/process";
 import type { Change, RepoInfo } from "@/types";
 
 interface GraphState {
@@ -31,6 +32,11 @@ export const isReviewable = ({ changes }: Pick<GraphState, "changes">, changeId:
 /** Returns a change ID without its divergence offset (`xyz/1` → `xyz`). */
 export const bareChangeId = (changeId: string) => changeId.split("/")[0];
 
+export const successors = async (changeId: string) => {
+  const command = successorsCommand(changeId);
+  return command.parse(await runCommand(command));
+};
+
 export const useGraphStore = create<GraphState>((set, get) => ({
   root: "",
   revset: "",
@@ -47,7 +53,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   refresh: async (snapshot = false) => {
     const seq = ++latestRefresh;
     try {
-      const changes = await api.graph(get().revset, snapshot);
+      const command = graphCommand(get().revset, snapshot);
+      const changes = command.parse(await runCommand(command));
       if (seq === latestRefresh) set({ changes, error: null });
     } catch (e) {
       if (seq === latestRefresh) set({ error: errorMessage(e) });

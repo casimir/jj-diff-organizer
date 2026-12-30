@@ -47,6 +47,11 @@ export interface Entry {
   detail: string;
 }
 
+export interface WatchFailure {
+  time: number;
+  message: string;
+}
+
 export interface RepoInfo {
   root: string;
 }

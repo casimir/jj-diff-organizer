@@ -2,8 +2,7 @@ use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use jjdo_core::history::{Failure, History};
-use jjdo_core::jj::{Jj, Run, now_ms};
+use jjdo_core::jj::{Jj, now_ms};
 use jjdo_core::pty::Pty;
 use jjdo_core::repo::Repo;
 use jjdo_core::review::Store;
@@ -12,24 +11,21 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, EventTarget, Manager};
 
 pub struct Session {
-    pub(crate) history: Mutex<History>,
     pub(crate) jj: Jj,
     pub(crate) pty: Mutex<Option<Pty>>,
     pub(crate) review: Mutex<Store>,
+    pub(crate) watch_failure: Mutex<Option<WatchFailure>>,
 
     _review_watch: ReviewWatch,
     op_watch: OpWatch,
     workspace_watch: Mutex<Option<WorkspaceWatch>>,
 }
 
-impl Session {
-    pub fn record_if_failed(&self, run: &Run) -> bool {
-        let failed = run.failed();
-        if failed {
-            self.history.lock().unwrap().push(Failure::from(run));
-        }
-        failed
-    }
+/// The last failed start of the working copy watcher.
+#[derive(Clone, Serialize)]
+pub struct WatchFailure {
+    time: u64,
+    message: String,
 }
 
 pub enum Insert {
@@ -102,12 +98,12 @@ pub fn open(handle: &AppHandle, label: &str, repo: Repo) -> Result<(Session, Rep
     let (on_op, op_label) = (handle.clone(), label.to_owned());
     let op_watch = OpWatch::start(repo, move |heads| notify_changed(&on_op, &op_label, heads))?;
     let session = Session {
-        history: Mutex::default(),
         jj,
         pty: Mutex::default(),
         review: Mutex::new(store),
         _review_watch: review_watch,
         op_watch,
+        watch_failure: Mutex::default(),
         workspace_watch: Mutex::default(),
     };
 
@@ -124,21 +120,6 @@ pub fn notify_changed(handle: &AppHandle, label: &str, heads: Vec<String>) {
     emit(handle, label, "repo-changed", heads);
 }
 
-fn record_failure(handle: &AppHandle, label: &str, command: &str, message: String) {
-    let sessions = handle.state::<Sessions>();
-    let Some(session) = sessions.get(label) else {
-        return;
-    };
-
-    session.history.lock().unwrap().push(Failure {
-        id: sessions.next_run_id(),
-        started: now_ms(),
-        command: command.into(),
-        output: message,
-    });
-    notify_changed(handle, label, Vec::new());
-}
-
 pub fn on_focus_changed(handle: &AppHandle, label: &str, focused: bool) {
     let Some(session) = handle.state::<Sessions>().get(label) else {
         return;
@@ -152,10 +133,20 @@ pub fn on_focus_changed(handle: &AppHandle, label: &str, focused: bool) {
     session.op_watch.check();
 
     let (on_edit, edit_label) = (handle.clone(), label.to_owned());
-    match WorkspaceWatch::start(session.jj.repo(), move || {
+    let started = WorkspaceWatch::start(session.jj.repo(), move || {
         emit(&on_edit, &edit_label, "working-copy-changed", Vec::new());
-    }) {
-        Ok(watch) => *session.workspace_watch.lock().unwrap() = Some(watch),
-        Err(e) => record_failure(handle, label, "watch working copy", e),
+    });
+    match started {
+        Ok(watch) => {
+            *session.workspace_watch.lock().unwrap() = Some(watch);
+            *session.watch_failure.lock().unwrap() = None;
+        }
+        Err(message) => {
+            *session.watch_failure.lock().unwrap() = Some(WatchFailure {
+                time: now_ms(),
+                message,
+            });
+            notify_changed(handle, label, Vec::new());
+        }
     }
 }

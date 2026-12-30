@@ -22,6 +22,9 @@ export function change(id: string, overrides: Partial<Change> = {}): Change {
   };
 }
 
+export const logOf = (changes: Change[]) =>
+  changes.map((c) => JSON.stringify({ ...c, committed_ms: String(c.committed_ms) })).join("\n");
+
 export function file(path: string, keys: string[], overrides: Partial<FileView> = {}): FileView {
   const blocks = keys.map((key) => ({ kind: BlockKind.Hunk, key, old: 1, new: 1, removed: [], added: [] }));
   return {
