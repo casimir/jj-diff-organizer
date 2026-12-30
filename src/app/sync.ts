@@ -1,10 +1,11 @@
 import { create } from "zustand";
 
 import * as api from "@/api";
-import { useDiffStore } from "@/store/diff";
-import { useGraphStore } from "@/store/graph";
-import { useHistoryStore } from "@/store/history";
-import { useSelectionStore } from "@/store/selection";
+import { useDiffStore } from "@/app/diff";
+import { useGraphStore } from "@/app/graph";
+import { useHistoryStore } from "@/app/history";
+import { useSelectionStore } from "@/app/selection";
+import { onWindowFocused } from "@/system/window";
 import type { RepoInfo } from "@/types";
 
 type Refresh = "read" | "snapshot";
@@ -45,7 +46,7 @@ export async function startSync(info: RepoInfo): Promise<void> {
   await Promise.all([
     api.onRepoChanged(() => void requestRefresh("read")),
     api.onWorkingCopyChanged(() => void requestRefresh("snapshot")),
-    api.onWindowFocused(() => void requestRefresh("snapshot")),
+    onWindowFocused(() => void requestRefresh("snapshot")),
     api.onReviewChanged((ids) => void useDiffStore.getState().reloadMarks(ids)),
   ]);
 }

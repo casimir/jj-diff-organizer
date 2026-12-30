@@ -2,8 +2,8 @@ import { TTLCache } from "@isaacs/ttlcache";
 import { startTransition, useEffect, useRef, useState } from "react";
 import type { HunkTokens } from "react-diff-view";
 
-import type { Highlighter } from "@/highlight/highlighter";
 import type { Block } from "@/types";
+import type { Highlighter } from "@/ui/highlight/highlighter";
 
 const cache = new TTLCache<string, HunkTokens | null>({ ttl: 10 * 60 * 1000 });
 

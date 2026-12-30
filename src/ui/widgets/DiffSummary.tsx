@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 
+import { useDiffStore } from "@/app/diff";
 import { diffStat, reviewProgress } from "@/core/hunks";
-import { useDiffStore } from "@/store/diff";
 import type { FileView } from "@/types";
 import { Header } from "@/ui/components/Header";
 import { DiffStat } from "@/ui/widgets/DiffStat";

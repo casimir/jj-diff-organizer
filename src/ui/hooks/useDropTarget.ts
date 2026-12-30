@@ -1,9 +1,9 @@
 import { useMemo, type RefObject } from "react";
 import { useDroppable } from "@dnd-kit/react";
 
+import { selectGroupActive, selectSlot, useDragStore } from "@/app/drag";
 import { labelIntersection } from "@/core/dnd/collision";
 import { accepts, dropProps, DropState, Tone, type Handler } from "@/core/dnd/model";
-import { selectGroupActive, selectSlot, useDragStore } from "@/store/drag";
 
 /** Attributes `src/index.css` styles drop targets from. */
 export interface DropAttributes {

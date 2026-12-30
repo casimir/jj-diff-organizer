@@ -1,10 +1,10 @@
 import { useRef } from "react";
 import { Trash2 } from "lucide-react";
 
+import { useDragStore } from "@/app/drag";
 import { Tone } from "@/core/dnd/model";
 import { trashHandler } from "@/core/dnd/targets/trash";
-import { useSoloDropTarget } from "@/hooks/useDropTarget";
-import { useDragStore } from "@/store/drag";
+import { useSoloDropTarget } from "@/ui/hooks/useDropTarget";
 
 export function TrashZone() {
   const zone = useRef<HTMLDivElement>(null);

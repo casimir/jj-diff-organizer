@@ -1,16 +1,16 @@
 import { useMemo, useState } from "react";
 
+import { useGraphStore } from "@/app/graph";
+import { useSelectionStore } from "@/app/selection";
 import { GRAPH_GROUP, rowHandler } from "@/core/dnd/targets/row";
 import { layoutGraph } from "@/core/layout";
-import { useDropGroup } from "@/hooks/useDropTarget";
-import { MOD } from "@/keys";
-import { useGraphStore } from "@/store/graph";
-import { useSelectionStore } from "@/store/selection";
 import { ErrorText } from "@/ui/components/ErrorText";
 import { Header } from "@/ui/components/Header";
 import { Hint } from "@/ui/components/Hint";
 import { StatusBar } from "@/ui/components/StatusBar";
 import { TextInput } from "@/ui/components/TextInput";
+import { useDropGroup } from "@/ui/hooks/useDropTarget";
+import { MOD } from "@/ui/keys";
 import { GraphRow } from "@/ui/widgets/GraphRow";
 
 const selectChange = (changeId: string) => useSelectionStore.getState().selectChange(changeId);

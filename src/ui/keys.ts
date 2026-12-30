@@ -1,7 +1,7 @@
-import { IS_MAC } from "@/platform";
-import { isReviewable, useGraphStore } from "@/store/graph";
-import { useSelectionStore } from "@/store/selection";
-import { useTerminalStore } from "@/store/terminal";
+import { isReviewable, useGraphStore } from "@/app/graph";
+import { useSelectionStore } from "@/app/selection";
+import { useTerminalStore } from "@/app/terminal";
+import { IS_MAC } from "@/system/platform";
 
 export const MOD = IS_MAC ? "⌘" : "Ctrl";
 

@@ -1,7 +1,7 @@
 import { Group, Panel } from "react-resizable-panels";
 
-import { useDiffStore } from "@/store/diff";
-import { useIsReviewable, useSelectionStore } from "@/store/selection";
+import { useDiffStore } from "@/app/diff";
+import { useIsReviewable, useSelectionStore } from "@/app/selection";
 import { ErrorText } from "@/ui/components/ErrorText";
 import { Handle } from "@/ui/components/Handle";
 import { Hint } from "@/ui/components/Hint";

@@ -1,9 +1,10 @@
 import { create } from "zustand";
 
 import * as api from "@/api";
+import { useSettingsStore } from "@/app/settings";
+import { startSync } from "@/app/sync";
 import { errorMessage } from "@/error";
-import { useSettingsStore } from "@/store/settings";
-import { startSync } from "@/store/sync";
+import { pickFolder } from "@/system/dialog";
 import type { RepoInfo } from "@/types";
 
 export const RepoStatus = {
@@ -73,7 +74,7 @@ export const useRepoStore = create<RepoState>((set, get) => {
 
     pick: async () => {
       try {
-        const dir = await api.pickFolder();
+        const dir = await pickFolder();
         if (dir) {
           await get().open(dir);
         }

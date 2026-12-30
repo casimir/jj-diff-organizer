@@ -1,10 +1,10 @@
-import { MOD } from "@/keys";
-import { useHistoryStore } from "@/store/history";
+import { useHistoryStore } from "@/app/history";
 import { ErrorText } from "@/ui/components/ErrorText";
 import { Hint } from "@/ui/components/Hint";
 import { ListRow } from "@/ui/components/ListRow";
 import { RelativeTime } from "@/ui/components/RelativeTime";
 import { StatusBar } from "@/ui/components/StatusBar";
+import { MOD } from "@/ui/keys";
 
 export function HistoryPane() {
   const entries = useHistoryStore((s) => s.entries);

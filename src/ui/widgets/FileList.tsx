@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef } from "react";
 
+import { useDiffStore } from "@/app/diff";
+import { useSelectedChange, useSelectionStore } from "@/app/selection";
 import type { DragObject } from "@/core/dnd/objects";
 import { groupFiles, type FileGroup } from "@/core/files";
 import { diffStat, fileState, filesState } from "@/core/hunks";
-import { useDragObject } from "@/hooks/useDragObject";
-import { useDiffStore } from "@/store/diff";
-import { useSelectedChange, useSelectionStore } from "@/store/selection";
 import { FileStatus, type FileView } from "@/types";
 import { ListRow } from "@/ui/components/ListRow";
+import { useDragObject } from "@/ui/hooks/useDragObject";
 import { DiffStat } from "@/ui/widgets/DiffStat";
 import { ReviewDot } from "@/ui/widgets/ReviewDot";
 

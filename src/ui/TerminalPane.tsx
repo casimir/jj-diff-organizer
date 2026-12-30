@@ -3,17 +3,18 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef, useState } from "react";
 
-import * as api from "@/api";
+import { useTerminalStore } from "@/app/terminal";
 import { terminalHandler } from "@/core/dnd/targets/terminal";
 import { errorMessage } from "@/error";
-import { colorScheme, useColorScheme } from "@/hooks/useColorScheme";
-import { useSoloDropTarget } from "@/hooks/useDropTarget";
-import { MOD } from "@/keys";
-import { IS_MAC } from "@/platform";
-import { useTerminalStore } from "@/store/terminal";
-import { TERMINAL_THEMES } from "@/terminalThemes";
+import { readClipboard, writeClipboard } from "@/system/clipboard";
+import { IS_MAC } from "@/system/platform";
+import { ptyResize, ptyStart, ptyWrite } from "@/system/terminal";
 import { ErrorText } from "@/ui/components/ErrorText";
 import { Hint } from "@/ui/components/Hint";
+import { colorScheme, useColorScheme } from "@/ui/hooks/useColorScheme";
+import { useSoloDropTarget } from "@/ui/hooks/useDropTarget";
+import { MOD } from "@/ui/keys";
+import { TERMINAL_THEMES } from "@/ui/terminalThemes";
 
 const TERMINAL_ID = "terminal";
 const EXIT_NOTICE = new TextEncoder().encode("\r\n[shell exited, press Enter to restart]");
@@ -63,14 +64,13 @@ export function TerminalPane() {
 
         if (e.code === "KeyC") {
           e.preventDefault();
-          api.writeClipboard(term.getSelection()).catch(fail);
+          writeClipboard(term.getSelection()).catch(fail);
           return false;
         }
 
         if (e.code === "KeyV") {
           e.preventDefault();
-          api
-            .readClipboard()
+          readClipboard()
             .then((text) => term.paste(text))
             .catch(fail);
           return false;
@@ -81,29 +81,28 @@ export function TerminalPane() {
     }
 
     term.onData((data) => {
-      if (!exited) api.ptyWrite(data).catch(fail);
+      if (!exited) ptyWrite(data).catch(fail);
       else if (data === "\r") setSession((n) => n + 1);
     });
     term.onResize(({ cols, rows }) => {
-      if (!exited) api.ptyResize(cols, rows).catch(fail);
+      if (!exited) ptyResize(cols, rows).catch(fail);
     });
 
-    api
-      .ptyStart(
-        term.cols,
-        term.rows,
-        (bytes) => term.write(bytes),
-        () => {
-          exited = true;
-          term.write(EXIT_NOTICE);
-        },
-      )
+    ptyStart(
+      term.cols,
+      term.rows,
+      (bytes) => term.write(bytes),
+      () => {
+        exited = true;
+        term.write(EXIT_NOTICE);
+      },
+    )
       .then(() => {
         if (cancelled) return;
         term.focus();
         useTerminalStore.getState().setFocusTerminal(() => term.focus());
         useTerminalStore.getState().setInsertIntoTerminal((text) => {
-          if (!exited) api.ptyWrite(text).catch(fail);
+          if (!exited) ptyWrite(text).catch(fail);
           term.focus();
         });
       })

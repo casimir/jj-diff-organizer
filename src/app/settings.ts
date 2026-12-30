@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import * as api from "@/api";
+import { applyTheme } from "@/system/window";
 import type { Settings } from "@/types";
 
 const DEFAULTS: Settings = { theme: null, recentRepos: [] };
@@ -24,18 +25,18 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   loaded: false,
   init: async () => {
     const settings = withDefaults(await api.loadSettings());
-    await api.applyTheme(settings.theme);
+    await applyTheme(settings.theme);
     set({ ...settings, loaded: true });
     await api.onSettingsChanged((saved) => {
       const changed = withDefaults(saved);
       set(changed);
-      void api.applyTheme(changed.theme);
+      void applyTheme(changed.theme);
     });
   },
   update: async (patch) => {
     set(patch);
     const { theme, recentRepos } = get();
-    await api.applyTheme(theme);
+    await applyTheme(theme);
     await api.saveSettings({ theme, recentRepos });
   },
   rememberRepo: (root) =>

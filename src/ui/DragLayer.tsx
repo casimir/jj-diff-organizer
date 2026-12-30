@@ -1,13 +1,13 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { DragDropProvider, DragOverlay, useDragDropManager } from "@dnd-kit/react";
 
-import { DRAG_LABEL } from "@/core/dnd/collision";
+import { selectCommand, selectOutcome, selectTone, useDragStore } from "@/app/drag";
+import { execute } from "@/app/execute";
+import { useTerminalStore } from "@/app/terminal";
 import type { Command } from "@/core/command";
+import { DRAG_LABEL } from "@/core/dnd/collision";
 import { Slot, slotAt, type DropData } from "@/core/dnd/model";
 import { labelOf, type DragData, type DragObject } from "@/core/dnd/objects";
-import { selectCommand, selectOutcome, selectTone, useDragStore } from "@/store/drag";
-import { execute } from "@/store/execute";
-import { useTerminalStore } from "@/store/terminal";
 
 const PreviewState = { Object: "object", Command: "command" } as const;
 

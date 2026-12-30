@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Copy } from "lucide-react";
 
-import * as api from "@/api";
+import { writeClipboard } from "@/system/clipboard";
 import { Button, ButtonVariant } from "@/ui/components/Button";
 
 const FEEDBACK_MS = 1500;
@@ -27,7 +27,7 @@ export function CopyButton({ text, label, onError }: {
       aria-label={label}
       onClick={(e) => {
         e.stopPropagation();
-        void api.writeClipboard(text).then(() => setCopied(true), onError);
+        void writeClipboard(text).then(() => setCopied(true), onError);
       }}
     >
       <Icon className="size-3.5" />

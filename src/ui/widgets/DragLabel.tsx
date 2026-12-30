@@ -1,8 +1,8 @@
 import { useRef, type ReactNode } from "react";
 
 import type { DragObject } from "@/core/dnd/objects";
-import { useDragObject } from "@/hooks/useDragObject";
 import { Chip, type ChipTone } from "@/ui/components/Chip";
+import { useDragObject } from "@/ui/hooks/useDragObject";
 
 export function DragLabel({ id, object, tone, className, children }: {
   id: string;

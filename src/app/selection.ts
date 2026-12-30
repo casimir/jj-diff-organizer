@@ -1,6 +1,8 @@
 import { create } from "zustand";
 
 import * as api from "@/api";
+import { useDiffStore } from "@/app/diff";
+import { bareChangeId, isReviewable, takesReview, useGraphStore } from "@/app/graph";
 import { HunkState, needsReview } from "@/core/hunks";
 import {
   collapsedIn,
@@ -15,8 +17,6 @@ import {
   type Selection,
 } from "@/core/selection";
 import { errorMessage } from "@/error";
-import { useDiffStore } from "@/store/diff";
-import { bareChangeId, isReviewable, takesReview, useGraphStore } from "@/store/graph";
 import type { FileView } from "@/types";
 
 interface Reveal {

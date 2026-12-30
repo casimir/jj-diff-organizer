@@ -1,7 +1,7 @@
 import type { HunkTokens } from "react-diff-view";
 
-import type { TokenizeRequest, TokenizeResponse } from "@/highlight/worker";
 import type { Block } from "@/types";
+import type { TokenizeRequest, TokenizeResponse } from "@/ui/highlight/worker";
 
 type TokensCallback = (tokens: HunkTokens | null) => void;
 

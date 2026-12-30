@@ -2,20 +2,20 @@ import { useEffect, useMemo, useRef, type ComponentProps, type ReactNode } from 
 import type { HunkTokens } from "react-diff-view";
 import { ChevronDown, ChevronRight } from "lucide-react";
 
-import type { DragObject } from "@/core/dnd/objects";
+import { useDiffStore } from "@/app/diff";
+import { useSelectedChange, useSelectionStore } from "@/app/selection";
 import { FOLD, foldBlocks } from "@/core/diffLines";
+import type { DragObject } from "@/core/dnd/objects";
 import { diffStat, fileState, hunkState, isCollapsed } from "@/core/hunks";
 import { languageFor } from "@/core/language";
 import { sameLeaf, showsHunks } from "@/core/selection";
-import { useDragObject } from "@/hooks/useDragObject";
-import { useHighlighter } from "@/hooks/useHighlighter";
-import { useTokens } from "@/hooks/useTokens";
-import type { Highlighter } from "@/highlight/highlighter";
-import { useDiffStore } from "@/store/diff";
-import { useSelectedChange, useSelectionStore } from "@/store/selection";
 import { BlockKind, FileStatus, type FileView, type HunkBlock } from "@/types";
 import { CopyButton } from "@/ui/components/CopyButton";
 import { Header } from "@/ui/components/Header";
+import type { Highlighter } from "@/ui/highlight/highlighter";
+import { useDragObject } from "@/ui/hooks/useDragObject";
+import { useHighlighter } from "@/ui/hooks/useHighlighter";
+import { useTokens } from "@/ui/hooks/useTokens";
 import { DiffLines } from "@/ui/widgets/DiffLines";
 import { DiffStat } from "@/ui/widgets/DiffStat";
 import { ReviewDot } from "@/ui/widgets/ReviewDot";

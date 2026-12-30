@@ -1,19 +1,19 @@
 import { useEffect, useState } from "react";
 import { Group, Panel } from "react-resizable-panels";
 
-import { DragLayer } from "@/DragLayer";
+import { RepoStatus, useRepoStore } from "@/app/repo";
+import { useSettingsStore } from "@/app/settings";
 import { errorMessage } from "@/error";
-import { handleKey } from "@/keys";
-import { RepoStatus, useRepoStore } from "@/store/repo";
-import { useSettingsStore } from "@/store/settings";
+import { DetailsPane } from "@/ui/DetailsPane";
+import { DragLayer } from "@/ui/DragLayer";
+import { GraphPane } from "@/ui/GraphPane";
+import { HistoryPane } from "@/ui/HistoryPane";
+import { TerminalPane } from "@/ui/TerminalPane";
+import { WelcomePage } from "@/ui/WelcomePage";
 import { ErrorText } from "@/ui/components/ErrorText";
 import { Handle } from "@/ui/components/Handle";
-import { DetailsPane } from "@/DetailsPane";
-import { GraphPane } from "@/GraphPane";
-import { HistoryPane } from "@/HistoryPane";
+import { handleKey } from "@/ui/keys";
 import { ActivityNotice } from "@/ui/widgets/ActivityNotice";
-import { TerminalPane } from "@/TerminalPane";
-import { WelcomePage } from "@/WelcomePage";
 
 export function App() {
   const loaded = useSettingsStore((s) => s.loaded);

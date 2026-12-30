@@ -1,5 +1,5 @@
-import { useRunStore } from "@/store/run";
-import { useSyncStore } from "@/store/sync";
+import { useRunStore } from "@/app/run";
+import { useSyncStore } from "@/app/sync";
 import { Spinner } from "@/ui/components/Spinner";
 
 export function ActivityNotice() {

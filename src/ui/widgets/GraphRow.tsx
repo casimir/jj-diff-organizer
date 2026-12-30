@@ -4,12 +4,12 @@ import type { Handler } from "@/core/dnd/model";
 import type { DragObject } from "@/core/dnd/objects";
 import { GRAPH_GROUP } from "@/core/dnd/targets/row";
 import type { Row } from "@/core/layout";
-import { useDragObject } from "@/hooks/useDragObject";
-import { useDropTarget } from "@/hooks/useDropTarget";
 import { Chip, ChipTone } from "@/ui/components/Chip";
 import { ListRow } from "@/ui/components/ListRow";
 import { RefName } from "@/ui/components/RefName";
 import { RelativeTime } from "@/ui/components/RelativeTime";
+import { useDragObject } from "@/ui/hooks/useDragObject";
+import { useDropTarget } from "@/ui/hooks/useDropTarget";
 import { DragLabel } from "@/ui/widgets/DragLabel";
 
 const LINES = 2;

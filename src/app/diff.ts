@@ -1,10 +1,10 @@
 import { create } from "zustand";
 
 import * as api from "@/api";
+import { isReviewable, useGraphStore } from "@/app/graph";
 import { groupFiles } from "@/core/files";
 import { hunkKeys, pruneCollapseOverrides } from "@/core/hunks";
 import { errorMessage } from "@/error";
-import { isReviewable, useGraphStore } from "@/store/graph";
 import type { FileView, Marks } from "@/types";
 
 interface DiffState {

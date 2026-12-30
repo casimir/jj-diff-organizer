@@ -1,8 +1,8 @@
+import { useGraphStore } from "@/app/graph";
+import { useHistoryStore } from "@/app/history";
+import { useRunStore } from "@/app/run";
 import type { JjCommand } from "@/core/command";
 import { errorMessage } from "@/error";
-import { useGraphStore } from "@/store/graph";
-import { useHistoryStore } from "@/store/history";
-import { useRunStore } from "@/store/run";
 
 export async function execute({ args, hunk }: JjCommand): Promise<void> {
   try {

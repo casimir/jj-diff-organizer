@@ -1,7 +1,7 @@
 import { X } from "lucide-react";
 
-import { useRepoStore } from "@/store/repo";
-import { useSettingsStore } from "@/store/settings";
+import { useRepoStore } from "@/app/repo";
+import { useSettingsStore } from "@/app/settings";
 import { Button, ButtonVariant } from "@/ui/components/Button";
 import { ErrorText } from "@/ui/components/ErrorText";
 import { ListRow } from "@/ui/components/ListRow";
