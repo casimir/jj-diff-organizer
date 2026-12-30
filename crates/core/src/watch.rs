@@ -9,7 +9,7 @@ use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use notify::{EventKind, RecursiveMode};
 use notify_debouncer_full::{
-    DebounceEventResult, DebouncedEvent, Debouncer, RecommendedCache, new_debouncer,
+    DebounceEventResult, DebouncedEvent, Debouncer, NoCache, new_debouncer_opt,
 };
 
 use crate::repo::{Repo, store_git_dir};
@@ -21,7 +21,7 @@ const WORKSPACE_DEBOUNCE: Duration = Duration::from_millis(300);
 const REVIEW_DEBOUNCE: Duration = Duration::from_millis(100);
 
 type Callback = Arc<dyn Fn(Vec<String>) + Send + Sync>;
-type FsDebouncer = Debouncer<notify::RecommendedWatcher, RecommendedCache>;
+type FsDebouncer = Debouncer<notify::RecommendedWatcher, NoCache>;
 
 /// Reports every change of the operation heads, whatever wrote it.
 pub struct OpWatch {
@@ -176,7 +176,7 @@ fn watch(
     mode: RecursiveMode,
     on_events: impl Fn(Vec<DebouncedEvent>) + Send + 'static,
 ) -> Result<FsDebouncer, String> {
-    let mut debouncer = new_debouncer(timeout, None, move |res: DebounceEventResult| match res {
+    let on_result = move |res: DebounceEventResult| match res {
         Ok(events) => {
             let changes: Vec<_> = events
                 .into_iter()
@@ -187,7 +187,14 @@ fn watch(
             }
         }
         Err(errors) => errors.iter().for_each(|e| eprintln!("watch: {e}")),
-    })
+    };
+    let mut debouncer = new_debouncer_opt(
+        timeout,
+        None,
+        on_result,
+        NoCache::new(),
+        notify::Config::default(),
+    )
     .map_err(|e| e.to_string())?;
     debouncer.watch(path, mode).map_err(|e| e.to_string())?;
     Ok(debouncer)
