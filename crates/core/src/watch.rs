@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
@@ -7,9 +8,9 @@ use std::time::Duration;
 
 use ignore::Match;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use notify::{EventKind, RecursiveMode};
+use notify::RecursiveMode;
 use notify_debouncer_full::{
-    DebounceEventResult, DebouncedEvent, Debouncer, NoCache, new_debouncer_opt,
+    Config, DebounceEventResult, DebouncedEvent, Debouncer, NoCache, new_debouncer_opt,
 };
 
 use crate::repo::{Repo, store_git_dir};
@@ -17,7 +18,7 @@ use crate::review::change_id_of;
 
 const OP_HEADS_DEBOUNCE: Duration = Duration::from_millis(50);
 const SAFETY_NET_INTERVAL: Duration = Duration::from_secs(2);
-const WORKSPACE_DEBOUNCE: Duration = Duration::from_millis(300);
+const WORKSPACE_DEBOUNCE: Duration = Duration::from_millis(100);
 const REVIEW_DEBOUNCE: Duration = Duration::from_millis(100);
 
 type Callback = Arc<dyn Fn(Vec<String>) + Send + Sync>;
@@ -52,6 +53,7 @@ impl OpWatch {
             &repo.op_heads_dir(),
             RecursiveMode::NonRecursive,
             move |_| on_event(),
+            || {},
         )?;
 
         let (stop, stopped) = mpsc::channel::<()>();
@@ -105,25 +107,46 @@ fn check_heads(repo: &Repo, last: &Mutex<Vec<String>>, on_change: &Callback) {
     }
 }
 
-/// Reports edits to working copy files; the app only keeps one while its window is focused.
 pub struct WorkspaceWatch {
+    lost: Arc<AtomicBool>,
     _debouncer: FsDebouncer,
 }
 
 impl WorkspaceWatch {
-    /// Starts reporting edits to the files of `repo` that jj would snapshot.
+    /// Starts reporting edits to the files of `repo` that jj would snapshot. Reporting can be
+    /// temporarly disabled by setting active to false.
     ///
     /// # Errors
     ///
     /// Fails when the working copy cannot be watched.
-    pub fn start(repo: &Repo, on_change: impl Fn() + Send + 'static) -> Result<Self, String> {
+    pub fn start(
+        repo: &Repo,
+        active: Arc<AtomicBool>,
+        on_change: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self, String> {
         let root = repo.root.clone();
-        let base = base_ignores(&root, store_git_dir(&repo.repo_dir).as_deref());
+        let git_dir = store_git_dir(&repo.repo_dir);
+        let on_change = Arc::new(on_change);
+        let lost = Arc::new(AtomicBool::new(false));
+
+        let on_lost = {
+            let (lost, active, on_change) = (lost.clone(), active.clone(), on_change.clone());
+            move || {
+                lost.store(true, Ordering::SeqCst);
+                if active.load(Ordering::SeqCst) {
+                    on_change();
+                }
+            }
+        };
         let debouncer = watch(
             WORKSPACE_DEBOUNCE,
             &repo.root,
             RecursiveMode::Recursive,
             move |events| {
+                if !active.load(Ordering::SeqCst) {
+                    return;
+                }
+                let base = base_ignores(&root, git_dir.as_deref());
                 if events
                     .iter()
                     .flat_map(|e| &e.paths)
@@ -132,10 +155,16 @@ impl WorkspaceWatch {
                     on_change();
                 }
             },
+            on_lost,
         )?;
         Ok(Self {
+            lost,
             _debouncer: debouncer,
         })
+    }
+
+    pub fn is_reliable(&self) -> bool {
+        self.lost.load(Ordering::SeqCst)
     }
 }
 
@@ -163,6 +192,7 @@ impl ReviewWatch {
                     on_change(ids.into_iter().collect());
                 }
             },
+            || {},
         )?;
         Ok(Self {
             _debouncer: debouncer,
@@ -175,27 +205,23 @@ fn watch(
     path: &Path,
     mode: RecursiveMode,
     on_events: impl Fn(Vec<DebouncedEvent>) + Send + 'static,
+    on_lost: impl Fn() + Send + 'static,
 ) -> Result<FsDebouncer, String> {
     let on_result = move |res: DebounceEventResult| match res {
         Ok(events) => {
-            let changes: Vec<_> = events
-                .into_iter()
-                .filter(|e| !matches!(e.kind, EventKind::Access(_)))
-                .collect();
-            if !changes.is_empty() {
-                on_events(changes);
+            if events.iter().any(|e| e.need_rescan()) {
+                on_lost();
             }
+            on_events(events);
         }
-        Err(errors) => errors.iter().for_each(|e| eprintln!("watch: {e}")),
+        Err(errors) => {
+            errors.iter().for_each(|e| eprintln!("watch: {e}"));
+            on_lost();
+        }
     };
-    let mut debouncer = new_debouncer_opt(
-        timeout,
-        None,
-        on_result,
-        NoCache::new(),
-        notify::Config::default(),
-    )
-    .map_err(|e| e.to_string())?;
+    let config = Config::default().with_timeout(timeout);
+    let mut debouncer =
+        new_debouncer_opt(config, on_result, NoCache::new()).map_err(|e| e.to_string())?;
     debouncer.watch(path, mode).map_err(|e| e.to_string())?;
     Ok(debouncer)
 }

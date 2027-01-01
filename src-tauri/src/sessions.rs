@@ -1,5 +1,5 @@
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use jjdo_core::jj::{Jj, now_ms};
@@ -16,6 +16,7 @@ pub struct Session {
     pub(crate) review: Mutex<Store>,
     pub(crate) watch_failure: Mutex<Option<WatchFailure>>,
 
+    focused: Arc<AtomicBool>,
     _review_watch: ReviewWatch,
     op_watch: OpWatch,
     workspace_watch: Mutex<Option<WorkspaceWatch>>,
@@ -101,6 +102,7 @@ pub fn open(handle: &AppHandle, label: &str, repo: Repo) -> Result<(Session, Rep
         jj,
         pty: Mutex::default(),
         review: Mutex::new(store),
+        focused: Arc::default(),
         _review_watch: review_watch,
         op_watch,
         watch_failure: Mutex::default(),
@@ -125,20 +127,31 @@ pub fn on_focus_changed(handle: &AppHandle, label: &str, focused: bool) {
         return;
     };
 
-    if !focused {
-        *session.workspace_watch.lock().unwrap() = None;
+    session.focused.store(focused, Ordering::SeqCst);
+    if focused {
+        session.op_watch.check();
+        ensure_watch(handle, label, &session);
+    }
+}
+
+pub fn ensure_watch(handle: &AppHandle, label: &str, session: &Session) {
+    let mut workspace_watch = session.workspace_watch.lock().unwrap();
+    if workspace_watch
+        .as_ref()
+        .is_some_and(|watch| !watch.is_reliable())
+    {
         return;
     }
-
-    session.op_watch.check();
+    // cleanup first to avoid system limit contention
+    *workspace_watch = None;
 
     let (on_edit, edit_label) = (handle.clone(), label.to_owned());
-    let started = WorkspaceWatch::start(session.jj.repo(), move || {
+    let started = WorkspaceWatch::start(session.jj.repo(), session.focused.clone(), move || {
         emit(&on_edit, &edit_label, "working-copy-changed", Vec::new());
     });
     match started {
         Ok(watch) => {
-            *session.workspace_watch.lock().unwrap() = Some(watch);
+            *workspace_watch = Some(watch);
             *session.watch_failure.lock().unwrap() = None;
         }
         Err(message) => {

@@ -37,6 +37,9 @@ pub fn attach(handle: &AppHandle, label: &str, dir: &Path) -> Result<Attached, S
         }
         Insert::Inserted => {
             retitle(handle, label);
+            if let Some(session) = handle.state::<Sessions>().get(label) {
+                sessions::ensure_watch(handle, label, &session);
+            }
             if let Some(window) = handle.get_webview_window(label)
                 && is_focused(&window)
             {
