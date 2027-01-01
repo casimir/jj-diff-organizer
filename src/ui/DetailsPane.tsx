@@ -44,9 +44,11 @@ function Details() {
       <div className="min-h-0 flex-1">
         <Group orientation="horizontal">
           <Panel defaultSize="256px" minSize="15%">
-            <div className="h-full overflow-auto">
+            <div className="flex h-full flex-col">
               <DiffSummary files={files} reviewable={reviewable} />
-              <FileList files={files} reviewable={reviewable} />
+              <div className="min-h-0 flex-1 overflow-auto">
+                <FileList files={files} reviewable={reviewable} />
+              </div>
             </div>
           </Panel>
           <Handle orientation="horizontal" />
