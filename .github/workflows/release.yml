@@ -8,10 +8,23 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
+      - name: Fail unless the tests pass on main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          conclusion=$(gh run list --workflow test.yml --branch main --json event,conclusion \
+            --jq 'map(select(.event != "pull_request"))[0].conclusion')
+          if [ "$conclusion" != success ]; then
+            echo "the latest test run on main is not green" >&2
+            exit 1
+          fi
       - name: Fail if the version is already released
         id: version
         run: |
@@ -38,7 +51,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: lts/*
           cache: npm

@@ -1,0 +1,47 @@
+name: test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        jj: [minimum, latest]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install jj
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          JJ: ${{ matrix.jj }}
+        run: |
+          tag=()
+          if [ "$JJ" = minimum ]; then
+            version=$(sed -nE 's/^const MIN_JJ_VERSION.*\(([0-9]+), ([0-9]+)\);$/v\1.\2.0/p' crates/core/src/repo.rs)
+            if [ -z "$version" ]; then
+              echo "MIN_JJ_VERSION not found in crates/core/src/repo.rs" >&2
+              exit 1
+            fi
+            tag=("$version")
+          fi
+          gh release download "${tag[@]}" --repo jj-vcs/jj --pattern '*-x86_64-unknown-linux-musl.tar.gz' --output - |
+            sudo tar xz -C /usr/local/bin ./jj
+          bash -lc 'jj --version'
+      - uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+      - uses: Swatinem/rust-cache@v2
+      - run: npm ci
+      - run: cargo test -p jjdo-core
+      - run: npm test
